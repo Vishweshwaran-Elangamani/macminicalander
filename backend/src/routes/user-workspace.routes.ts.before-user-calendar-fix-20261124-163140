@@ -1,0 +1,647 @@
+import { randomUUID } from "node:crypto";
+import { Router, type Response } from "express";
+import { z } from "zod";
+import {
+  requireAuthenticatedUser,
+  requireUser,
+} from "../middleware/authentication.js";
+import { UserModel } from "../models/user.model.js";
+import {
+  PracticeModel,
+  StreamModel,
+  TemplateModel,
+  CalendarPurposeModel,
+} from "../models/organization.models.js";
+import {
+  UserAssignmentModel,
+  ReservationModel,
+} from "../models/user-workspace.models.js";
+import { writeAuditLog } from "../services/audit.service.js";
+
+export const userWorkspaceRouter = Router();
+userWorkspaceRouter.use(requireAuthenticatedUser, requireUser);
+export const calendarStreamOptionsRouter = Router();
+calendarStreamOptionsRouter.use(requireAuthenticatedUser);
+
+type CurrentUser = {
+  userId: string;
+  fullName: string;
+  email: string;
+  role: string;
+};
+const current = (res: Response) => res.locals.currentUser as CurrentUser;
+const routeParam = (v: string | string[] | undefined) =>
+  Array.isArray(v) ? (v[0] ?? "") : (v ?? "");
+const dateText = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const timeText = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const bookingSchema = z.object({
+  practiceId: z.string().min(1).optional(),
+  practice_id: z.string().min(1).optional(),
+  streamId: z.string().min(1).optional(),
+  stream_id: z.string().min(1).optional(),
+  fabricId: z.string().min(1).optional(),
+  purposeId: z.string().min(1).optional(),
+  purpose_id: z.string().min(1).optional(),
+  purpose: z.string().min(1).optional(),
+  startDate: dateText.optional(),
+  start_date: dateText.optional(),
+  endDate: dateText.optional(),
+  end_date: dateText.optional(),
+  startTime: timeText.optional(),
+  start_time: timeText.optional(),
+  endTime: timeText.optional(),
+  end_time: timeText.optional(),
+  fullDay: z.boolean().optional(),
+  full_day: z.boolean().optional(),
+  reason: z.string().trim().min(3).max(1000),
+});
+const cancelSchema = z.object({ reason: z.string().trim().min(3).max(500) });
+
+async function assignedStreamIds(userId: string) {
+  const assignment = await UserAssignmentModel.findOne({ userId }).lean();
+  if (assignment) return assignment.streamIds;
+  const user = (await UserModel.findOne({ userId }).lean()) as any;
+  return Array.isArray(user?.streamIds) ? user.streamIds : [];
+}
+function overlaps(aStart: string, aEnd: string, bStart: string, bEnd: string) {
+  return aStart <= bEnd && aEnd >= bStart;
+}
+function minutes(value: string) {
+  const [h, m] = value.split(":").map(Number);
+  return (h ?? 0) * 60 + (m ?? 0);
+}
+function bookingDto(value: any) {
+  return {
+    bookingId: value.reservationId,
+    reservationId: value.reservationId,
+    bookingBatchId: value.bookingBatchId,
+    bookedByUserId: value.bookedByUserId,
+    practiceId: value.practiceId,
+    streamId: value.streamId,
+    purposeId: value.purposeId,
+    startDate: value.startDate,
+    endDate: value.endDate,
+    startTime: value.startTime,
+    endTime: value.endTime,
+    fullDay: value.fullDay,
+    reason: value.reason,
+    status: value.status,
+    approvedVmIds: value.approvedVmIds ?? [],
+    createdAt: value.createdAt,
+    updatedAt: value.updatedAt,
+  };
+}
+async function ensureAssigned(userId: string, streamId: string) {
+  const ids = await assignedStreamIds(userId);
+  return ids.includes(streamId);
+}
+async function hasConflict(
+  streamId: string,
+  startDate: string,
+  endDate: string,
+  startTime: string,
+  endTime: string,
+  fullDay: boolean,
+  excludeId?: string,
+) {
+  const query: any = {
+    streamId,
+    status: { $in: ["CONFIRMED", "ADMIN_TEAM", "ADMIN_BOOKING"] },
+    startDate: { $lte: endDate },
+    endDate: { $gte: startDate },
+  };
+  if (excludeId) query.reservationId = { $ne: excludeId };
+  const existing = await ReservationModel.find(query).lean();
+  return existing.some((item: any) => {
+    if (!overlaps(startDate, endDate, item.startDate, item.endDate))
+      return false;
+    if (fullDay || item.fullDay) return true;
+    return (
+      minutes(startTime) < minutes(item.endTime) &&
+      minutes(endTime) > minutes(item.startTime)
+    );
+  });
+}
+
+async function optionPayload(response: Response) {
+  const user = current(response);
+
+  const assignment = await UserAssignmentModel.findOne({
+    userId: user.userId,
+  }).lean();
+
+  const assignedPracticeIds = assignment?.practiceIds ?? [];
+
+  const assignedStreamIds = assignment?.streamIds ?? [];
+
+  const [practices, streams, templates, purposes] = await Promise.all([
+    PracticeModel.find({
+      practiceId: {
+        $in: assignedPracticeIds,
+      },
+      status: "ACTIVE",
+    })
+      .sort({
+        name: 1,
+      })
+      .lean(),
+
+    StreamModel.find({
+      streamId: {
+        $in: assignedStreamIds,
+      },
+      practiceId: {
+        $in: assignedPracticeIds,
+      },
+      status: "ACTIVE",
+    })
+      .sort({
+        name: 1,
+      })
+      .lean(),
+
+    TemplateModel.find({
+      streamId: {
+        $in: assignedStreamIds,
+      },
+      enabled: true,
+    })
+      .sort({
+        displayName: 1,
+      })
+      .lean(),
+
+    CalendarPurposeModel.find({
+      status: "ACTIVE",
+    })
+      .sort({
+        name: 1,
+      })
+      .lean(),
+  ]);
+
+  const normalizedStreams = streams.map((stream) => {
+    const streamVms = templates
+      .filter((template) => template.streamId === stream.streamId)
+      .map((template) => ({
+        templateId: template.templateId,
+
+        template_id: template.templateId,
+
+        displayName: template.displayName,
+
+        display_name: template.displayName,
+
+        name: template.displayName,
+
+        expectedVmName: template.expectedVmName,
+
+        expected_vm_name: template.expectedVmName,
+      }));
+
+    return {
+      streamId: stream.streamId,
+
+      stream_id: stream.streamId,
+
+      fabricId: stream.streamId,
+
+      fabric_id: stream.streamId,
+
+      practiceId: stream.practiceId,
+
+      practice_id: stream.practiceId,
+
+      name: stream.name,
+
+      status: stream.status,
+
+      vms: streamVms,
+
+      approvedVms: streamVms,
+
+      approved_vms: streamVms,
+    };
+  });
+
+  const normalizedPractices = practices
+    .map((practice) => {
+      const practiceStreams = normalizedStreams.filter(
+        (stream) => stream.practiceId === practice.practiceId,
+      );
+
+      return {
+        practiceId: practice.practiceId,
+
+        practice_id: practice.practiceId,
+
+        name: practice.name,
+
+        description: practice.description ?? null,
+
+        status: practice.status,
+
+        streams: practiceStreams,
+
+        fabrics: practiceStreams,
+      };
+    })
+    .filter((practice) => practice.streams.length > 0);
+
+  return {
+    user: {
+      userId: user.userId,
+
+      user_id: user.userId,
+
+      fullName: user.fullName,
+
+      full_name: user.fullName,
+
+      email: user.email,
+    },
+
+    practices: normalizedPractices,
+
+    streams: normalizedStreams,
+
+    fabrics: normalizedStreams,
+
+    purposes: purposes.map((purpose) => ({
+      purposeId: purpose.purposeId,
+
+      purpose_id: purpose.purposeId,
+
+      name: purpose.name,
+
+      description: purpose.description ?? null,
+    })),
+  };
+}
+
+calendarStreamOptionsRouter.get("/", async (_req, res, next) => {
+  try {
+    res.json(await optionPayload(res));
+  } catch (e) {
+    next(e);
+  }
+});
+userWorkspaceRouter.get("/options", async (_req, res, next) => {
+  try {
+    res.json(await optionPayload(res));
+  } catch (e) {
+    next(e);
+  }
+});
+userWorkspaceRouter.get("/dashboard", async (_req, res, next) => {
+  try {
+    const user = current(res);
+    const streamIds = await assignedStreamIds(user.userId);
+    const activeBookings = await ReservationModel.countDocuments({
+      bookedByUserId: user.userId,
+      status: "CONFIRMED",
+    });
+    res.json({
+      user: { userId: user.userId, fullName: user.fullName, email: user.email },
+      assignedStreamCount: streamIds.length,
+      activeBookingCount: activeBookings,
+      upcomingBookings: (
+        await ReservationModel.find({
+          bookedByUserId: user.userId,
+          status: "CONFIRMED",
+          endDate: { $gte: new Date().toISOString().slice(0, 10) },
+        })
+          .sort({ startDate: 1 })
+          .limit(10)
+      ).map(bookingDto),
+    });
+  } catch (e) {
+    next(e);
+  }
+});
+userWorkspaceRouter.get("/bookings", async (_req, res, next) => {
+  try {
+    const user = current(res);
+    res.json({
+      bookings: (
+        await ReservationModel.find({
+          bookedByUserId: user.userId,
+          status: { $ne: "REMOVED" },
+        }).sort({ startDate: 1, startTime: 1 })
+      ).map(bookingDto),
+    });
+  } catch (e) {
+    next(e);
+  }
+});
+userWorkspaceRouter.get("/calendar", async (req, res, next) => {
+  try {
+    const year = typeof req.query.year === "string" ? req.query.year : "";
+    const month =
+      typeof req.query.month === "string"
+        ? req.query.month.padStart(2, "0")
+        : "";
+    const prefix = year && month ? `${year}-${month}` : "";
+    const query: any = {
+      status: { $in: ["CONFIRMED", "ADMIN_TEAM", "ADMIN_BOOKING"] },
+    };
+    if (prefix)
+      query.$or = [
+        { startDate: { $regex: `^${prefix}` } },
+        { endDate: { $regex: `^${prefix}` } },
+      ];
+    const bookings = (
+      await ReservationModel.find(query).sort({ startDate: 1, startTime: 1 })
+    ).map(bookingDto);
+    res.json({ bookings, events: bookings });
+  } catch (e) {
+    next(e);
+  }
+});
+
+userWorkspaceRouter.post("/bookings", async (req, res, next) => {
+  try {
+    const body = bookingSchema.parse(req.body);
+    const user = current(res);
+    const practiceId = body.practiceId ?? body.practice_id ?? "";
+    const streamId = body.streamId ?? body.stream_id ?? body.fabricId ?? "";
+    let purposeId = body.purposeId ?? body.purpose_id ?? "";
+    if (!purposeId && body.purpose) {
+      const record = await CalendarPurposeModel.findOne({
+        name: body.purpose,
+        status: "ACTIVE",
+      }).lean();
+      purposeId = record?.purposeId ?? "";
+    }
+    const startDate = body.startDate ?? body.start_date ?? "";
+    const endDate = body.endDate ?? body.end_date ?? startDate;
+    const fullDay = body.fullDay ?? body.full_day ?? true;
+    const startTime = fullDay
+      ? "00:00"
+      : (body.startTime ?? body.start_time ?? "");
+    const endTime = fullDay ? "23:59" : (body.endTime ?? body.end_time ?? "");
+    if (
+      !practiceId ||
+      !streamId ||
+      !purposeId ||
+      !startDate ||
+      !endDate ||
+      !startTime ||
+      !endTime
+    ) {
+      res.status(422).json({
+        detail: "Practice, Stream, Purpose, date, and time are required.",
+      });
+      return;
+    }
+    if (!(await ensureAssigned(user.userId, streamId))) {
+      res.status(403).json({ detail: "You can book only an assigned Stream." });
+      return;
+    }
+    if (
+      !(await StreamModel.exists({ streamId, practiceId, status: "ACTIVE" }))
+    ) {
+      res.status(422).json({ detail: "Active assigned Stream not found." });
+      return;
+    }
+    if (!(await CalendarPurposeModel.exists({ purposeId, status: "ACTIVE" }))) {
+      res.status(422).json({ detail: "Active booking Purpose not found." });
+      return;
+    }
+    if (
+      startDate > endDate ||
+      (!fullDay && minutes(startTime) >= minutes(endTime))
+    ) {
+      res
+        .status(422)
+        .json({ detail: "Booking date or time range is invalid." });
+      return;
+    }
+    if (
+      await hasConflict(
+        streamId,
+        startDate,
+        endDate,
+        startTime,
+        endTime,
+        fullDay,
+      )
+    ) {
+      res.status(409).json({
+        detail:
+          "The selected Stream is occupied during this date or time range.",
+      });
+      return;
+    }
+    const id = randomUUID();
+    const item = await ReservationModel.create({
+      reservationId: id,
+      bookingBatchId: id,
+      bookedByUserId: user.userId,
+      practiceId,
+      streamId,
+      purposeId,
+      startDate,
+      endDate,
+      startTime,
+      endTime,
+      fullDay,
+      reason: body.reason,
+      approvedVmIds: [],
+    });
+    await writeAuditLog({
+      actorUserId: user.userId,
+      actorEmail: user.email,
+      actorRole: user.role,
+      action: "USER_BOOKING_CREATED",
+      entityType: "RESERVATION",
+      entityId: id,
+      newValue: bookingDto(item),
+      result: "SUCCESS",
+    });
+    res.status(201).json({
+      message: "Booking created successfully.",
+      booking: bookingDto(item),
+    });
+  } catch (e) {
+    next(e);
+  }
+});
+
+userWorkspaceRouter.put("/bookings/:id", async (req, res, next) => {
+  try {
+    const body = bookingSchema.parse(req.body);
+    const user = current(res);
+    const id = routeParam(req.params.id);
+    const item = await ReservationModel.findOne({
+      reservationId: id,
+      bookedByUserId: user.userId,
+      status: "CONFIRMED",
+    });
+    if (!item) {
+      res.status(404).json({ detail: "Owned active booking not found." });
+      return;
+    }
+    const practiceId = body.practiceId ?? body.practice_id ?? item.practiceId;
+    const streamId =
+      body.streamId ?? body.stream_id ?? body.fabricId ?? item.streamId;
+    let purposeId = body.purposeId ?? body.purpose_id ?? item.purposeId;
+    if (body.purpose) {
+      const record = await CalendarPurposeModel.findOne({
+        name: body.purpose,
+        status: "ACTIVE",
+      }).lean();
+      purposeId = record?.purposeId ?? purposeId;
+    }
+    const startDate = body.startDate ?? body.start_date ?? item.startDate;
+    const endDate = body.endDate ?? body.end_date ?? startDate;
+    const fullDay = body.fullDay ?? body.full_day ?? item.fullDay;
+    const startTime = fullDay
+      ? "00:00"
+      : (body.startTime ?? body.start_time ?? item.startTime);
+    const endTime = fullDay
+      ? "23:59"
+      : (body.endTime ?? body.end_time ?? item.endTime);
+    if (!(await ensureAssigned(user.userId, streamId))) {
+      res.status(403).json({ detail: "You can book only an assigned Stream." });
+      return;
+    }
+    if (
+      await hasConflict(
+        streamId,
+        startDate,
+        endDate,
+        startTime,
+        endTime,
+        fullDay,
+        id,
+      )
+    ) {
+      res.status(409).json({
+        detail:
+          "The selected Stream is occupied during this date or time range.",
+      });
+      return;
+    }
+    Object.assign(item, {
+      practiceId,
+      streamId,
+      purposeId,
+      startDate,
+      endDate,
+      fullDay,
+      startTime,
+      endTime,
+      reason: body.reason,
+    });
+    await item.save();
+    await writeAuditLog({
+      actorUserId: user.userId,
+      actorEmail: user.email,
+      actorRole: user.role,
+      action: "USER_BOOKING_UPDATED",
+      entityType: "RESERVATION",
+      entityId: id,
+      newValue: bookingDto(item),
+      result: "SUCCESS",
+    });
+    res.json({
+      message: "Booking updated successfully.",
+      booking: bookingDto(item),
+    });
+  } catch (e) {
+    next(e);
+  }
+});
+
+userWorkspaceRouter.post("/bookings/:id/cancel", async (req, res, next) => {
+  try {
+    const body = cancelSchema.parse(req.body);
+    const user = current(res);
+    const id = routeParam(req.params.id);
+    const item = await ReservationModel.findOne({
+      reservationId: id,
+      bookedByUserId: user.userId,
+      status: "CONFIRMED",
+    });
+    if (!item) {
+      res.status(404).json({ detail: "Owned active booking not found." });
+      return;
+    }
+    item.status = "CANCELLED";
+    item.cancellationReason = body.reason;
+    item.cancelledAt = new Date();
+    await item.save();
+    await writeAuditLog({
+      actorUserId: user.userId,
+      actorEmail: user.email,
+      actorRole: user.role,
+      action: "USER_BOOKING_CANCELLED",
+      entityType: "RESERVATION",
+      entityId: id,
+      reason: body.reason,
+      result: "SUCCESS",
+    });
+    res.json({
+      message: "Booking cancelled successfully.",
+      booking: bookingDto(item),
+    });
+  } catch (e) {
+    next(e);
+  }
+});
+
+userWorkspaceRouter.get("/range-time-availability", async (req, res, next) => {
+  try {
+    const streamId =
+      typeof req.query.streamId === "string"
+        ? req.query.streamId
+        : typeof req.query.stream_id === "string"
+          ? req.query.stream_id
+          : "";
+    const startDate =
+      typeof req.query.startDate === "string"
+        ? req.query.startDate
+        : typeof req.query.start_date === "string"
+          ? req.query.start_date
+          : "";
+    const endDate =
+      typeof req.query.endDate === "string"
+        ? req.query.endDate
+        : typeof req.query.end_date === "string"
+          ? req.query.end_date
+          : startDate;
+    const startTime =
+      typeof req.query.startTime === "string"
+        ? req.query.startTime
+        : typeof req.query.start_time === "string"
+          ? req.query.start_time
+          : "00:00";
+    const endTime =
+      typeof req.query.endTime === "string"
+        ? req.query.endTime
+        : typeof req.query.end_time === "string"
+          ? req.query.end_time
+          : "23:59";
+    const fullDay =
+      req.query.fullDay === "true" || req.query.full_day === "true";
+    if (!streamId || !startDate || !endDate) {
+      res.status(422).json({ detail: "Stream and date range are required." });
+      return;
+    }
+    const available = !(await hasConflict(
+      streamId,
+      startDate,
+      endDate,
+      startTime,
+      endTime,
+      fullDay,
+    ));
+    res.json({
+      available,
+      conflicts: available ? [] : [{ message: "Selected range is occupied." }],
+    });
+  } catch (e) {
+    next(e);
+  }
+});

@@ -1,0 +1,209 @@
+import { AlertCircle, FolderOpen, HardDrive, LoaderCircle } from "lucide-react";
+import { useEffect, useState } from "react";
+
+type ApprovedVm = {
+  templateId: string;
+  vmName: string;
+  folderPath: string | null;
+  statePath: string | null;
+};
+
+type StreamInformation = {
+  streamId: string;
+  name: string;
+  practiceId: string;
+  practiceName: string;
+};
+
+type StreamVmResponse = {
+  stream?: StreamInformation;
+  approvedVms?: ApprovedVm[];
+  detail?: string;
+};
+
+type StreamApprovedVmsPanelProps = {
+  streamId: string;
+};
+
+async function readResponse(response: Response): Promise<StreamVmResponse> {
+  const body = await response.text();
+
+  if (!body.trim()) {
+    return {};
+  }
+
+  try {
+    return JSON.parse(body) as StreamVmResponse;
+  } catch {
+    return {
+      detail: body.trim() || `Request failed with HTTP ${response.status}`,
+    };
+  }
+}
+
+export function StreamApprovedVmsPanel({
+  streamId,
+}: StreamApprovedVmsPanelProps) {
+  const [streamInformation, setStreamInformation] =
+    useState<StreamInformation | null>(null);
+
+  const [approvedVms, setApprovedVms] = useState<ApprovedVm[]>([]);
+
+  const [loading, setLoading] = useState(false);
+
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!streamId) {
+      return;
+    }
+
+    const controller = new AbortController();
+
+    const timer = window.setTimeout(() => {
+      setLoading(true);
+      setError("");
+
+      void fetch(
+        "/api/calendar-stream-options/" + encodeURIComponent(streamId),
+        {
+          credentials: "include",
+          signal: controller.signal,
+        },
+      )
+        .then(async (response) => {
+          const data = await readResponse(response);
+
+          if (!response.ok) {
+            throw new Error(
+              data.detail || "Unable to load the " + "Approved VMs.",
+            );
+          }
+
+          setStreamInformation(data.stream || null);
+
+          setApprovedVms(data.approvedVms || []);
+        })
+        .catch((requestError) => {
+          if (
+            requestError instanceof DOMException &&
+            requestError.name === "AbortError"
+          ) {
+            return;
+          }
+
+          setStreamInformation(null);
+          setApprovedVms([]);
+
+          setError(
+            requestError instanceof Error
+              ? requestError.message
+              : "Unable to load the " + "Approved VMs.",
+          );
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) {
+            setLoading(false);
+          }
+        });
+    }, 0);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [streamId]);
+
+  return (
+    <section className="mt-4 rounded-xl border border-blue-200 bg-blue-50/50 p-4">
+      <div className="flex items-start gap-3">
+        <HardDrive className="mt-0.5 h-5 w-5 shrink-0 text-blue-700" />
+
+        <div>
+          <h4 className="font-bold text-slate-950">
+            Approved VMs allocated to this Stream
+          </h4>
+
+          <p className="mt-1 text-xs leading-5 text-slate-600">
+            This section is informational. Creating the booking does not
+            schedule, provision, start, stop, or delete any VM.
+          </p>
+
+          {streamInformation && (
+            <p className="mt-2 text-xs font-semibold text-blue-800">
+              {streamInformation.practiceName}
+              {" / "}
+              {streamInformation.name}
+            </p>
+          )}
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="mt-4 flex items-center gap-2 rounded-lg bg-white p-4 text-sm text-slate-600">
+          <LoaderCircle className="h-4 w-4 animate-spin" />
+          Loading Approved VMs...
+        </div>
+      ) : error ? (
+        <div className="mt-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          {error}
+        </div>
+      ) : approvedVms.length === 0 ? (
+        <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+          No enabled Approved VMs are allocated to this Stream.
+        </div>
+      ) : (
+        <div
+          className="mt-4 max-h-80 space-y-3 overflow-y-auto overscroll-contain pr-2"
+          onWheel={(event) => {
+            event.stopPropagation();
+          }}
+        >
+          <p className="text-sm font-semibold text-slate-700">
+            {approvedVms.length} Approved VM
+            {approvedVms.length === 1 ? "" : "s"}
+          </p>
+
+          {approvedVms.map((vm) => (
+            <article
+              key={vm.templateId}
+              className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm"
+            >
+              <div className="flex items-center gap-2">
+                <HardDrive className="h-4 w-4 text-blue-700" />
+
+                <p className="font-mono text-sm font-bold text-blue-800">
+                  {vm.vmName}
+                </p>
+              </div>
+
+              <div className="mt-3">
+                <p className="flex items-center gap-2 text-xs font-bold uppercase text-slate-500">
+                  <FolderOpen className="h-3.5 w-3.5" />
+                  Configuration Folder
+                </p>
+
+                <p className="mt-1 break-all rounded-md bg-slate-950 p-3 font-mono text-xs text-slate-100">
+                  {vm.folderPath || "Folder path unavailable"}
+                </p>
+              </div>
+
+              {vm.statePath && (
+                <div className="mt-3">
+                  <p className="text-xs font-bold uppercase text-slate-500">
+                    Terraform State Path
+                  </p>
+
+                  <p className="mt-1 break-all rounded-md bg-slate-100 p-2 font-mono text-xs text-slate-700">
+                    {vm.statePath}
+                  </p>
+                </div>
+              )}
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}

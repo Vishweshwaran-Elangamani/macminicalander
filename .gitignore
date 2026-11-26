@@ -1,0 +1,15 @@
+
+.git-credentials/
+
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+logs/
+**/logs/
+mongodb/data/
+mongodb/logs/
+.DS_Store
+.git-credentials/
+
+

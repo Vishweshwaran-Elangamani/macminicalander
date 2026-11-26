@@ -1,0 +1,2379 @@
+import { ProfessionalCalendarGrid } from "../components/admin/ProfessionalCalendarGrid";
+import { StreamApprovedVmsPanel } from "../components/admin/StreamApprovedVmsPanel";
+import {
+  DailyAvailabilitySelector,
+  type SelectedDailySlot,
+} from "../components/admin/DailyAvailabilitySelector";
+import { useCallback, useEffect, useState, useMemo } from "react";
+import {
+  CalendarDays,
+  List,
+  Plus,
+  Info,
+  X,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
+import {
+  AdminPageTabs,
+  type AdminPageTab,
+} from "../components/admin/AdminPageTabs";
+import { PageLog } from "../components/admin/PageLog";
+type VM = { templateId: string; vmName: string };
+type B = {
+  bookingId: string;
+  createdBy?: { fullName: string; email: string; role: string };
+  bookedBy?: { fullName: string; email: string };
+  bookingType?: "STREAM" | "ADMIN_TEAM";
+  purpose?: string | null;
+  practice: { practiceId: string; name: string };
+  stream: { streamId: string; name: string };
+  startDate: string;
+  endDate: string;
+  startTime?: string | null;
+  endTime?: string | null;
+  fullDay?: boolean;
+  status: string;
+  reason: string | null;
+  decisionReason: string | null;
+  isAdminBooking: boolean;
+  removedAt: string | null;
+  removedOpenForBooking: boolean | null;
+  vms: VM[];
+  overrideHistory: unknown[];
+};
+type Block = {
+  block_id: string;
+  practice_id: string;
+  fabric_id: string;
+  start_date: string;
+  end_date: string;
+  reason: string;
+  created_by_email: string;
+  practice_name: string;
+  stream_name: string;
+};
+type P = { practice_id: string; name: string };
+type S = { fabric_id: string; practice_id: string; name: string };
+type Purpose = { purposeId: string; name: string; description: string | null };
+
+type ApiDetail =
+  | string
+  | {
+      message?: string;
+    };
+
+type BaseApiResponse = {
+  detail?: ApiDetail;
+  message?: string;
+};
+
+type CalendarApiResponse = BaseApiResponse & {
+  bookings?: B[];
+  blocks?: Block[];
+};
+
+type PracticeApiItem = {
+  practice_id?: string;
+  practiceId?: string;
+  name: string;
+  status?: string;
+};
+
+type StreamApiItem = {
+  fabric_id?: string;
+  streamId?: string;
+  practice_id?: string;
+  practiceId?: string;
+  name: string;
+  status?: string;
+};
+
+type CalendarFilterResponse = BaseApiResponse & {
+  practices?: PracticeApiItem[];
+  streams?: StreamApiItem[];
+};
+
+type PurposeApiResponse = BaseApiResponse & {
+  purposes?: Purpose[];
+};
+
+type CalendarActionResponse = BaseApiResponse & {
+  bookingId?: string;
+  eventId?: string;
+  status?: string;
+};
+
+async function j<T extends BaseApiResponse>(response: Response): Promise<T> {
+  const body = await response.text();
+
+  if (!body.trim()) {
+    return {
+      detail: response.ok
+        ? ""
+        : "The server returned an empty " + `HTTP ${response.status} response.`,
+    } as T;
+  }
+
+  try {
+    return JSON.parse(body) as T;
+  } catch {
+    return {
+      detail:
+        body.trim() || "The server returned " + `HTTP ${response.status}.`,
+    } as T;
+  }
+}
+
+function apiErrorMessage(data: BaseApiResponse, fallback: string) {
+  if (typeof data.detail === "string" && data.detail.trim()) {
+    return data.detail;
+  }
+
+  if (
+    data.detail &&
+    typeof data.detail === "object" &&
+    typeof data.detail.message === "string" &&
+    data.detail.message.trim()
+  ) {
+    return data.detail.message;
+  }
+
+  if (typeof data.message === "string" && data.message.trim()) {
+    return data.message;
+  }
+
+  return fallback;
+}
+
+const colors: Record<string, string> = {
+  CONFIRMED: "border-emerald-500 bg-emerald-50",
+  ADMIN_BOOKING: "border-blue-900 bg-blue-50",
+  WAITING: "border-amber-500 bg-amber-50",
+  CONFLICT_REQUEST: "border-red-600 bg-red-50",
+  OVERRIDDEN: "border-purple-600 bg-purple-50",
+  CONFLICT_RESOLVED: "border-teal-500 bg-teal-50",
+  CANCELLED: "border-slate-400 bg-slate-50",
+  REMOVED_OPEN: "border-lime-500 bg-lime-50",
+  REMOVED_BLOCKED: "border-slate-800 bg-slate-100",
+  COMPLETED: "border-blue-500 bg-blue-50",
+};
+
+function isActiveCalendarBooking(booking: B) {
+  return !["REMOVED_OPEN", "REMOVED_BLOCKED", "CANCELLED", "REJECTED"].includes(
+    booking.status,
+  );
+}
+
+function bookingIsFullDay(booking: B) {
+  return (
+    Boolean(booking.fullDay) ||
+    (booking.startTime === "00:00" && booking.endTime === "23:59")
+  );
+}
+
+function rangesOverlap(
+  firstStart: string,
+  firstEnd: string,
+  secondStart: string,
+  secondEnd: string,
+) {
+  return firstStart <= secondEnd && firstEnd >= secondStart;
+}
+
+function timesOverlap(
+  firstStart: string,
+  firstEnd: string,
+  secondStart: string,
+  secondEnd: string,
+) {
+  return firstStart < secondEnd && firstEnd > secondStart;
+}
+
+function bookingBatchId(booking: B | null) {
+  if (!booking?.reason) {
+    return "";
+  }
+
+  const match = booking.reason.match(/\[batch=([^\]]+)\]/);
+
+  return match?.[1]?.trim() || "";
+}
+
+function bookingHasEnded(endDate: string, endTime?: string) {
+  if (!endDate) {
+    return false;
+  }
+
+  const now = new Date();
+
+  const todayKey = [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, "0"),
+    String(now.getDate()).padStart(2, "0"),
+  ].join("-");
+
+  if (endDate < todayKey) {
+    return true;
+  }
+
+  if (endDate > todayKey) {
+    return false;
+  }
+
+  /*
+   * A booking ending today remains actionable
+   * until its configured end time passes.
+   */
+  if (!endTime) {
+    return false;
+  }
+
+  const currentTime = [
+    String(now.getHours()).padStart(2, "0"),
+    String(now.getMinutes()).padStart(2, "0"),
+  ].join(":");
+
+  return endTime < currentTime;
+}
+
+type CalendarViewer = "ADMIN" | "USER";
+type AdminCalendarPageProps = { viewer?: CalendarViewer };
+export function AdminCalendarPage({
+  viewer = "ADMIN",
+}: AdminCalendarPageProps) {
+  const isUserViewer = viewer === "USER";
+  const [ownedBookingIds, setOwnedBookingIds] = useState<Set<string>>(
+    () => new Set<string>(),
+  );
+  const now = new Date(),
+    [tab, setTab] = useState<AdminPageTab>("records"),
+    [view, setView] = useState<"calendar" | "list">("calendar"),
+    [year, setYear] = useState(now.getFullYear()),
+    [month, setMonth] = useState(now.getMonth() + 1),
+    [bookings, setBookings] = useState<B[]>([]),
+    [practices, setPractices] = useState<P[]>([]),
+    [streams, setStreams] = useState<S[]>([]),
+    [purposes, setPurposes] = useState<Purpose[]>([]),
+    [practice, setPractice] = useState(""),
+    [stream, setStream] = useState(""),
+    [status, setStatus] = useState(""),
+    [email, setEmail] = useState(""),
+    [selected, setSelected] = useState<B | null>(null),
+    [dialog, setDialog] = useState<"booking" | "action" | "legend" | null>(
+      null,
+    ),
+    [action, setAction] = useState(""),
+    [reason, setReason] = useState(""),
+    [start, setStart] = useState(""),
+    [end, setEnd] = useState(""),
+    [allow, setAllow] = useState(false),
+    [bookingType, setBookingType] = useState<"STREAM" | "ADMIN_TEAM">(
+      viewer === "USER" ? "STREAM" : "ADMIN_TEAM",
+    ),
+    [purpose, setPurpose] = useState(""),
+    [startTime, setStartTime] = useState("09:00"),
+    [endTime, setEndTime] = useState("18:00"),
+    [openDates, setOpenDates] = useState(true),
+    [message, setMessage] = useState("");
+  const [bookingPractice, setBookingPractice] = useState("");
+
+  const [bookingStream, setBookingStream] = useState("");
+
+  const [, setUserVmOptions] = useState<Record<string, VM[]>>({});
+
+  const [fullDay, setFullDay] = useState(true);
+
+  const [submitting, setSubmitting] = useState(false);
+
+  const [occurrenceDate, setOccurrenceDate] = useState("");
+
+  const [selectedRemoveDates, setSelectedRemoveDates] = useState<string[]>([]);
+
+  const [removeScope, setRemoveScope] = useState<
+    "THIS_DATE" | "THIS_AND_FUTURE" | "SELECTED_DATES" | "ENTIRE_SERIES"
+  >("THIS_DATE");
+
+  const [dailySlots, setDailySlots] = useState<SelectedDailySlot[]>([]);
+
+  const [dailySlotsValid, setDailySlotsValid] = useState(false);
+
+  const visibleActionMessage =
+    action === "remove" &&
+    message.toLowerCase().includes("past dates cannot be booked")
+      ? ""
+      : message;
+
+  const load = useCallback(async () => {
+    if (isUserViewer) {
+      const [calendarResponse, optionsResponse] = await Promise.all([
+        fetch(`/api/admin/full-calendar?year=${year}&month=${month}`, {
+          credentials: "include",
+        }),
+        fetch("/api/user/options", { credentials: "include" }),
+      ]);
+      const calendarData = await j<CalendarApiResponse>(calendarResponse);
+      const optionData = await j<
+        BaseApiResponse & {
+          practices?: Array<{
+            practiceId: string;
+            name: string;
+            streams: Array<{ streamId: string; name: string; vms: VM[] }>;
+          }>;
+          purposes?: Purpose[];
+        }
+      >(optionsResponse);
+      if (!calendarResponse.ok || !optionsResponse.ok) {
+        throw new Error(
+          apiErrorMessage(
+            calendarData,
+            apiErrorMessage(optionData, "Unable to load Calendar data."),
+          ),
+        );
+      }
+      const nextPractices: P[] = [];
+      const nextStreams: S[] = [];
+      const vmMap: Record<string, VM[]> = {};
+      for (const item of optionData.practices || []) {
+        nextPractices.push({ practice_id: item.practiceId, name: item.name });
+        for (const child of item.streams) {
+          nextStreams.push({
+            fabric_id: child.streamId,
+            practice_id: item.practiceId,
+            name: child.name,
+          });
+          vmMap[child.streamId] = child.vms;
+        }
+      }
+      setBookings(calendarData.bookings ?? []);
+      setPractices(nextPractices ?? []);
+      setStreams(nextStreams ?? []);
+      setPurposes(optionData.purposes ?? []);
+      setUserVmOptions(vmMap);
+      return;
+    }
+    const query = new URLSearchParams({
+      year: String(year),
+      month: String(month),
+    });
+    if (practice) query.set("practice_id", practice);
+    if (stream) query.set("stream_id", stream);
+    if (status) query.set("status", status);
+    if (email) query.set("user_email", email);
+    const [
+      calendarResponse,
+      filterResponse,
+      purposeResponse,
+      practiceResponse,
+      streamResponse,
+    ] = await Promise.all([
+      fetch(`/api/admin/full-calendar?${query}`, { credentials: "include" }),
+      fetch("/api/admin/full-calendar/filters", { credentials: "include" }),
+      fetch("/api/admin/calendar-purposes", { credentials: "include" }),
+      fetch("/api/admin/practices", { credentials: "include" }),
+      fetch("/api/admin/streams", { credentials: "include" }),
+    ]);
+    const calendarData = await j<CalendarApiResponse>(calendarResponse);
+    const filterData = await j<CalendarFilterResponse>(filterResponse);
+    const purposeData = await j<PurposeApiResponse>(purposeResponse);
+    const practiceData = await j<CalendarFilterResponse>(practiceResponse);
+    const streamData = await j<CalendarFilterResponse>(streamResponse);
+    if (
+      !calendarResponse.ok ||
+      !filterResponse.ok ||
+      !purposeResponse.ok ||
+      !practiceResponse.ok ||
+      !streamResponse.ok
+    ) {
+      throw new Error(
+        apiErrorMessage(
+          calendarData,
+          apiErrorMessage(
+            filterData,
+            apiErrorMessage(
+              purposeData,
+              apiErrorMessage(
+                practiceData,
+                apiErrorMessage(streamData, "Unable to load Calendar data."),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    setBookings(calendarData.bookings ?? []);
+    const practiceMap = new Map<string, P>();
+    for (const item of [
+      ...(practiceData.practices || []),
+      ...(filterData.practices || []),
+    ]) {
+      const id = item.practice_id || item.practiceId || "";
+      if (id && (!item.status || item.status === "ACTIVE"))
+        practiceMap.set(id, { practice_id: id, name: item.name });
+    }
+    const streamMap = new Map<string, S>();
+    for (const item of [
+      ...(streamData.streams || []),
+      ...(filterData.streams || []),
+    ]) {
+      const id = item.fabric_id || item.streamId || "";
+      const parent = item.practice_id || item.practiceId || "";
+      if (id && parent && (!item.status || item.status === "ACTIVE"))
+        streamMap.set(id, {
+          fabric_id: id,
+          practice_id: parent,
+          name: item.name,
+        });
+    }
+    setPractices(
+      Array.from(practiceMap.values()).sort((a, b) =>
+        a.name.localeCompare(b.name),
+      ),
+    );
+    setStreams(
+      Array.from(streamMap.values()).sort((a, b) =>
+        a.name.localeCompare(b.name),
+      ),
+    );
+    setPurposes(purposeData.purposes ?? []);
+  }, [email, isUserViewer, month, practice, status, stream, year]);
+  useEffect(() => {
+    const t = window.setTimeout(() => void load(), 0);
+    return () => clearTimeout(t);
+  }, [load]);
+
+  const availabilityEndpoint: string | undefined = isUserViewer
+    ? "/api/user/range-time-availability"
+    : undefined;
+
+  const availabilityRequestContext = useMemo<Record<string, string>>((): Record<
+    string,
+    string
+  > => {
+    if (!isUserViewer) {
+      return {};
+    }
+
+    return {
+      practice_id: bookingPractice,
+      stream_id: bookingStream,
+    };
+  }, [isUserViewer, bookingPractice, bookingStream]);
+
+  const availableBookingStreams = (streams ?? []).filter(
+    (item) => item.practice_id === bookingPractice,
+  );
+
+  const selectedBatchId = bookingBatchId(selected);
+
+  const selectedBatchBookings = selectedBatchId
+    ? (bookings ?? []).filter(
+        (booking) =>
+          bookingBatchId(booking) === selectedBatchId &&
+          ![
+            "REMOVED_OPEN",
+            "REMOVED_BLOCKED",
+            "CANCELLED",
+            "REJECTED",
+          ].includes(booking.status),
+      )
+    : selected
+      ? [selected]
+      : [];
+
+  const selectedSeriesStart =
+    selectedBatchBookings.length > 0
+      ? selectedBatchBookings.map((booking) => booking.startDate).sort()[0]
+      : selected?.startDate || "";
+
+  const selectedSeriesEnd =
+    selectedBatchBookings.length > 0
+      ? selectedBatchBookings
+          .map((booking) => booking.endDate)
+          .sort()
+          .at(-1) || ""
+      : selected?.endDate || "";
+
+  const selectedHasRelatedDates =
+    Boolean(selected) &&
+    (selectedBatchBookings.length > 1 ||
+      selected!.startDate !== selected!.endDate);
+
+  const selectedBookedDates = Array.from(
+    new Set(selectedBatchBookings.map((booking) => booking.startDate)),
+  ).sort();
+
+  const conflictingBookings = (bookings ?? []).filter((booking) => {
+    if (
+      dialog !== "booking" ||
+      !start ||
+      !end ||
+      !isActiveCalendarBooking(booking)
+    ) {
+      return false;
+    }
+
+    if (!rangesOverlap(start, end, booking.startDate, booking.endDate)) {
+      return false;
+    }
+
+    /*
+     * Admin Team bookings apply to every Practice and Stream.
+     * Stream bookings conflict only inside the selected Stream,
+     * except an existing Admin Team booking blocks all Streams.
+     */
+    if (bookingType === "STREAM") {
+      const existingBlocksAllStreams =
+        booking.bookingType === "ADMIN_TEAM" ||
+        booking.status === "ADMIN_TEAM" ||
+        booking.stream.name === "All Streams";
+
+      if (
+        !existingBlocksAllStreams &&
+        booking.stream.streamId !== bookingStream
+      ) {
+        return false;
+      }
+    }
+
+    if (fullDay || bookingIsFullDay(booking)) {
+      return true;
+    }
+
+    const existingStartTime = booking.startTime || "00:00";
+
+    const existingEndTime = booking.endTime || "23:59";
+
+    return timesOverlap(startTime, endTime, existingStartTime, existingEndTime);
+  });
+
+  const bookingHasConflict = conflictingBookings.length > 0;
+
+  const conflictSummary = conflictingBookings.slice(0, 5).map((booking) => {
+    const bookingTime = bookingIsFullDay(booking)
+      ? "Full day"
+      : `${booking.startTime || "00:00"} to ${booking.endTime || "23:59"}`;
+
+    return `${booking.startDate} to ${booking.endDate}, ${bookingTime}, ${
+      booking.stream.name === "All Streams" ? "Admin Team" : booking.stream.name
+    }`;
+  });
+
+  function openDialog(target: "booking" | "action" | "legend") {
+    if (target === "booking") {
+      setSelected(null);
+      setAction("");
+      setReason("");
+      setAllow(false);
+      setOpenDates(true);
+
+      setBookingType(isUserViewer ? "STREAM" : "ADMIN_TEAM");
+      setDailySlots([]);
+      setDailySlotsValid(false);
+      setDailySlots([]);
+
+      setPurpose("");
+      setBookingPractice("");
+      setBookingStream("");
+
+      setFullDay(true);
+      setStartTime("00:00");
+      setEndTime("23:59");
+    }
+
+    if (target === "action") {
+      setReason("");
+      setAllow(false);
+      setOpenDates(true);
+    }
+
+    setMessage("");
+    setDialog(target);
+  }
+
+  function openBookingAction(nextAction: "override" | "remove") {
+    if (!selected) {
+      return;
+    }
+
+    setAction(nextAction);
+
+    setStart(selected.startDate);
+
+    setEnd(selected.endDate);
+
+    setStartTime(selected.startTime || "09:00");
+
+    setEndTime(selected.endTime || "18:00");
+
+    setFullDay(
+      Boolean(selected.fullDay) ||
+        (selected.startTime === "00:00" && selected.endTime === "23:59"),
+    );
+
+    setReason("");
+    setAllow(false);
+    setOpenDates(true);
+
+    if (nextAction === "remove") {
+      setRemoveScope("THIS_DATE");
+
+      if (!occurrenceDate) {
+        setOccurrenceDate(selected.startDate);
+      }
+    }
+
+    setMessage("");
+    setDialog("action");
+  }
+
+  const todayDateKey = (() => {
+    const current = new Date();
+
+    return [
+      current.getFullYear(),
+      String(current.getMonth() + 1).padStart(2, "0"),
+      String(current.getDate()).padStart(2, "0"),
+    ].join("-");
+  })();
+
+  const hasValidReason = reason.trim().length >= 5;
+
+  const hasValidDateRange =
+    Boolean(start) &&
+    Boolean(end) &&
+    start >= todayDateKey &&
+    end >= todayDateKey &&
+    end >= start;
+
+  const hasValidTimeRange =
+    fullDay ||
+    (Boolean(startTime) &&
+      Boolean(endTime) &&
+      (start !== end || endTime > startTime));
+
+  const timeValidationMessage = fullDay
+    ? ""
+    : !startTime || !endTime
+      ? "Select both Start Time and End Time."
+      : start === end && endTime <= startTime
+        ? "End Time must be later than " + "Start Time for a one-day booking."
+        : "";
+
+  const hasValidBookingFields =
+    dialog === "booking" &&
+    Boolean(purpose) &&
+    hasValidDateRange &&
+    hasValidTimeRange &&
+    (bookingType === "ADMIN_TEAM"
+      ? dailySlotsValid && (dailySlots?.length ?? 0) > 0
+      : Boolean(bookingPractice) &&
+        Boolean(bookingStream) &&
+        !bookingHasConflict);
+
+  const hasValidActionFields =
+    dialog === "action" &&
+    Boolean(selected) &&
+    Boolean(action) &&
+    (action !== "override" || (hasValidDateRange && hasValidTimeRange));
+
+  // user-owned-bookings-security
+  useEffect(() => {
+    if (!isUserViewer) {
+      return;
+    }
+
+    let cancelled = false;
+
+    async function loadOwnedBookings() {
+      try {
+        const response = await fetch("/api/user/bookings", {
+          credentials: "include",
+        });
+
+        const payload = (await response.json()) as {
+          bookings?: Array<{
+            bookingId?: string;
+            reservationId?: string;
+          }>;
+        };
+
+        if (!response.ok) {
+          throw new Error("Unable to load owned bookings.");
+        }
+
+        if (cancelled) {
+          return;
+        }
+
+        const identifiers = (payload.bookings ?? [])
+          .map((booking) => booking.bookingId ?? booking.reservationId ?? "")
+          .filter(Boolean);
+
+        setOwnedBookingIds(new Set(identifiers));
+      } catch {
+        if (!cancelled) {
+          setOwnedBookingIds(new Set<string>());
+        }
+      }
+    }
+
+    void loadOwnedBookings();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isUserViewer, bookings]);
+
+  // live-common-calendar-refresh
+  useEffect(() => {
+    let disposed = false;
+    let refreshRunning = false;
+
+    async function refreshCalendar() {
+      if (
+        disposed ||
+        refreshRunning ||
+        document.visibilityState !== "visible"
+      ) {
+        return;
+      }
+
+      refreshRunning = true;
+
+      try {
+        await load();
+      } catch {
+        // Existing Calendar error handling remains
+        // responsible for displaying load failures.
+      } finally {
+        refreshRunning = false;
+      }
+    }
+
+    function handleVisibilityChange() {
+      if (document.visibilityState === "visible") {
+        void refreshCalendar();
+      }
+    }
+
+    function handleWindowFocus() {
+      void refreshCalendar();
+    }
+
+    const intervalId = window.setInterval(() => {
+      void refreshCalendar();
+    }, 2000);
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    window.addEventListener("focus", handleWindowFocus);
+
+    return () => {
+      disposed = true;
+
+      window.clearInterval(intervalId);
+
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+
+      window.removeEventListener("focus", handleWindowFocus);
+    };
+  }, [load]);
+
+  const canConfirm =
+    hasValidReason && (hasValidBookingFields || hasValidActionFields);
+
+  async function handleConfirm() {
+    setMessage("");
+
+    if (reason.trim().length < 5) {
+      setMessage("Reason must contain at least 5 characters.");
+      return;
+    }
+
+    if (dialog === "booking" && !purpose) {
+      setMessage("Select a booking Purpose.");
+      return;
+    }
+
+    if (start && start < todayDateKey) {
+      setMessage("Past dates cannot be booked.");
+      return;
+    }
+
+    if (end && end < todayDateKey) {
+      setMessage("Past dates cannot be booked.");
+      return;
+    }
+
+    if (!start || !end) {
+      setMessage("Select the Start Date and End Date.");
+      return;
+    }
+
+    if (end < start) {
+      setMessage("End Date cannot be before Start Date.");
+      return;
+    }
+
+    if (!fullDay && (!startTime || !endTime)) {
+      setMessage("Select the Start Time and End Time.");
+      return;
+    }
+
+    if (!fullDay && start === end && endTime <= startTime) {
+      setMessage(
+        "For a one-day booking, End Time " + "must be later than Start Time.",
+      );
+      return;
+    }
+
+    if (dialog === "booking" && bookingType === "STREAM" && !bookingPractice) {
+      setMessage("Select a Practice.");
+      return;
+    }
+
+    if (dialog === "booking" && bookingType === "STREAM" && !bookingStream) {
+      setMessage("Select a Stream.");
+      return;
+    }
+
+    if (
+      dialog === "booking" &&
+      bookingType === "ADMIN_TEAM" &&
+      (!dailySlotsValid || (dailySlots?.length ?? 0) === 0)
+    ) {
+      setMessage(
+        "One or more dates conflict with an occupied time. " +
+          "Choose another time for the listed dates.",
+      );
+      return;
+    }
+
+    setSubmitting(true);
+    setMessage("Submitting Calendar action...");
+
+    try {
+      await submit();
+    } catch (requestError) {
+      setMessage(
+        requestError instanceof Error
+          ? requestError.message
+          : "Calendar action failed.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function submit() {
+    if (reason.trim().length < 5) {
+      setMessage("Reason must contain at least 5 characters.");
+      return;
+    }
+
+    if (!start || !end) {
+      setMessage("Select the start and end dates.");
+      return;
+    }
+
+    if (!startTime || !endTime) {
+      setMessage("Select the start and end times.");
+      return;
+    }
+
+    if (end < start) {
+      setMessage("End Date cannot be before Start Date.");
+      return;
+    }
+
+    if (start === end && endTime <= startTime) {
+      setMessage(
+        "For a one-day booking, End Time " + "must be later than Start Time.",
+      );
+      return;
+    }
+
+    let url = "";
+    let method = "POST";
+
+    let body: Record<string, unknown> = {
+      reason: reason.trim(),
+    };
+
+    if (dialog === "booking") {
+      if (!purpose) {
+        setMessage("Select a booking Purpose.");
+        return;
+      }
+
+      if (bookingType === "ADMIN_TEAM") {
+        if (!dailySlotsValid || (dailySlots?.length ?? 0) === 0) {
+          setMessage(
+            "Resolve the conflicting dates and times before confirming.",
+          );
+          return;
+        }
+
+        url = "/api/admin/admin-team-calendar/range-time-bookings";
+
+        body = {
+          purpose,
+          reason: reason.trim(),
+          daily_times: dailySlots,
+        };
+      } else {
+        if (!bookingPractice) {
+          setMessage("Select a Practice.");
+          return;
+        }
+
+        if (!bookingStream) {
+          setMessage("Select a Stream.");
+          return;
+        }
+        if (isUserViewer) {
+          url = "/api/user/bookings";
+          body = {
+            practice_id: bookingPractice,
+            stream_id: bookingStream,
+            purpose,
+            start_date: start,
+            end_date: end,
+            start_time: fullDay ? "00:00" : startTime,
+            end_time: fullDay ? "23:59" : endTime,
+            full_day: fullDay,
+            reason: reason.trim(),
+          };
+        } else {
+          url = "/api/admin/full-calendar/reservations";
+          body = {
+            booking_type: "STREAM",
+            purpose,
+            practice_id: bookingPractice,
+            stream_id: bookingStream,
+            template_ids: [],
+            start_date: start,
+            end_date: end,
+            start_time: fullDay ? "00:00" : startTime,
+            end_time: fullDay ? "23:59" : endTime,
+            full_day: fullDay,
+            reason: reason.trim(),
+          };
+        }
+      }
+    } else if (dialog === "action" && selected) {
+      const isAdminTeamBooking =
+        selected.bookingType === "ADMIN_TEAM" ||
+        selected.status === "ADMIN_TEAM" ||
+        (selected.practice?.name === "Admin Team" &&
+          selected.stream?.name === "All Streams");
+
+      if (isAdminTeamBooking && action === "remove") {
+        url =
+          "/api/admin/admin-team-calendar/" + selected.bookingId + "/remove";
+
+        method = "POST";
+
+        body = {
+          reason: reason.trim(),
+          open_for_booking: openDates,
+          remove_scope: isAdminTeamBooking
+            ? removeScope
+            : selected.startDate === selected.endDate
+              ? "ENTIRE_SERIES"
+              : removeScope,
+          occurrence_date: occurrenceDate || selected.startDate,
+        };
+      } else if (isAdminTeamBooking && action === "override") {
+        url = "/api/admin/admin-team-calendar/" + selected.bookingId;
+
+        method = "PUT";
+
+        body = {
+          purpose: selected.purpose || "Admin Team Booking",
+          start_date: start,
+          end_date: end,
+          start_time: fullDay ? "00:00" : startTime,
+          end_time: fullDay ? "23:59" : endTime,
+          full_day: fullDay,
+          reason: reason.trim(),
+        };
+      } else {
+        url =
+          "/api/admin/full-calendar/" +
+          "bookings/" +
+          selected.bookingId +
+          "/" +
+          action;
+
+        if (action === "override") {
+          method = "PUT";
+
+          body = {
+            start_date: start,
+            end_date: end,
+            start_time: fullDay ? "00:00" : startTime,
+            end_time: fullDay ? "23:59" : endTime,
+            full_day: fullDay,
+            reason: reason.trim(),
+            allow_conflict: allow,
+          };
+        } else if (action === "remove") {
+          body = {
+            reason: reason.trim(),
+            open_for_booking: openDates,
+          };
+        }
+      }
+    }
+
+    if (!url) {
+      setMessage("No Calendar action was selected.");
+      return;
+    }
+
+    try {
+      if (
+        dialog === "action" &&
+        action === "remove" &&
+        selected &&
+        removeScope === "SELECTED_DATES"
+      ) {
+        const targets = selectedBatchBookings.filter((booking) =>
+          selectedRemoveDates.includes(booking.startDate),
+        );
+
+        if (targets.length === 0) {
+          throw new Error("Select at least one booked date to remove.");
+        }
+
+        for (const target of targets) {
+          const targetIsAdminTeam =
+            target.bookingType === "ADMIN_TEAM" ||
+            target.status === "ADMIN_TEAM" ||
+            (target.practice.name === "Admin Team" &&
+              target.stream.name === "All Streams");
+
+          const targetUrl = targetIsAdminTeam
+            ? `/api/admin/admin-team-calendar/${target.bookingId}/remove`
+            : `/api/admin/full-calendar/bookings/${target.bookingId}/remove`;
+
+          const targetResponse = await fetch(targetUrl, {
+            method: "POST",
+            credentials: "include",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              reason: reason.trim(),
+              open_for_booking: openDates,
+              remove_scope: "THIS_DATE",
+              occurrence_date: target.startDate,
+            }),
+          });
+
+          const targetData = await j<CalendarActionResponse>(targetResponse);
+
+          if (!targetResponse.ok) {
+            throw new Error(
+              apiErrorMessage(
+                targetData,
+                `Unable to remove ${target.startDate}.`,
+              ),
+            );
+          }
+        }
+
+        setDialog(null);
+        setSelected(null);
+        setAction("");
+        setReason("");
+        setSelectedRemoveDates([]);
+        setMessage("");
+
+        await load();
+        return;
+      }
+
+      // user-cancel-request-routing-begin
+      if (
+        isUserViewer &&
+        dialog === "action" &&
+        action === "remove" &&
+        selected
+      ) {
+        url = `/api/user/bookings/${selected.bookingId}/cancel`;
+
+        method = "POST";
+
+        body = {
+          reason: reason.trim(),
+        };
+      }
+      // user-cancel-request-routing-end
+
+      const response = await fetch(url, {
+        method,
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+
+      const data = await j<CalendarActionResponse>(response);
+
+      if (!response.ok) {
+        const failureMessage = apiErrorMessage(data, "Calendar action failed.");
+
+        setMessage(failureMessage);
+
+        throw new Error(failureMessage);
+      }
+
+      setMessage(
+        typeof data.message === "string"
+          ? data.message
+          : "Calendar updated successfully.",
+      );
+
+      setDialog(null);
+      setSelected(null);
+      setAction("");
+      setReason("");
+      setMessage("");
+
+      await load();
+    } catch (requestError) {
+      setMessage(
+        requestError instanceof Error
+          ? requestError.message
+          : "Calendar action failed.",
+      );
+    }
+  }
+
+  return (
+    <AdminPageTabs activeTab={tab} onChange={setTab} recordsLabel="Calendar">
+      {tab === "page-log" ? (
+        <PageLog pageKey="calendar" />
+      ) : (
+        <>
+          <section className="rounded-xl border bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b p-5">
+              <div>
+                <h2 className="text-xl font-bold">Common Calendar</h2>
+                <p className="text-sm text-slate-600">
+                  Admin manages reservations and availability only. No VM
+                  scheduling.
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => {
+                    setStart("");
+                    setEnd("");
+                    setMessage("");
+                    openDialog("booking");
+                  }}
+                  className="flex gap-2 rounded bg-blue-800 px-4 py-2 font-bold text-white"
+                >
+                  <Plus />
+                  New Booking
+                </button>
+                <button
+                  onClick={() => openDialog("legend")}
+                  className="rounded border p-2"
+                >
+                  <Info />
+                </button>
+              </div>
+            </div>
+            <div
+              className={
+                isUserViewer
+                  ? "hidden"
+                  : "grid gap-3 border-b p-4 md:grid-cols-5"
+              }
+            >
+              {bookingType === "STREAM" && (
+                <>
+                  <select
+                    value={practice}
+                    onChange={(e) => {
+                      setPractice(e.target.value);
+                      setStream("");
+                    }}
+                  >
+                    <option value="">All Practices</option>
+                    {(practices ?? []).map((p) => (
+                      <option key={p.practice_id} value={p.practice_id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={stream}
+                    onChange={(e) => setStream(e.target.value)}
+                  >
+                    <option value="">All Streams</option>
+                    {streams
+                      .filter((s) => !practice || s.practice_id === practice)
+                      .map((s) => (
+                        <option key={s.fabric_id} value={s.fabric_id}>
+                          {s.name}
+                        </option>
+                      ))}
+                  </select>
+                </>
+              )}
+              <select
+                value={status}
+                onChange={(e) => setStatus(e.target.value)}
+              >
+                <option value="">All statuses</option>
+                {Object.keys(colors).map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </select>
+              <input
+                placeholder="User email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+              <div className="flex rounded border p-1">
+                <button onClick={() => setView("calendar")} className="px-3">
+                  <CalendarDays />
+                </button>
+                <button onClick={() => setView("list")} className="px-3">
+                  <List />
+                </button>
+              </div>
+            </div>
+            <div className="flex items-center justify-between border-b p-4">
+              <button
+                onClick={() =>
+                  month === 1
+                    ? (setYear(year - 1), setMonth(12))
+                    : setMonth(month - 1)
+                }
+              >
+                <ChevronLeft />
+              </button>
+              <b>
+                {new Date(year, month - 1).toLocaleString(undefined, {
+                  month: "long",
+                  year: "numeric",
+                })}
+              </b>
+              <button
+                onClick={() =>
+                  month === 12
+                    ? (setYear(year + 1), setMonth(1))
+                    : setMonth(month + 1)
+                }
+              >
+                <ChevronRight />
+              </button>
+            </div>
+            {view === "calendar" ? (
+              <ProfessionalCalendarGrid
+                key={`${year}-${month}`}
+                year={year}
+                month={month}
+                bookings={bookings}
+                colorForStatus={(bookingStatus) =>
+                  colors[bookingStatus] || "border-slate-400 " + "bg-slate-50"
+                }
+                onRangeConfirm={(confirmedStart, confirmedEnd) => {
+                  setStart(confirmedStart);
+
+                  setEnd(confirmedEnd);
+
+                  setMessage("");
+                  openDialog("booking");
+                }}
+                onBookingOpen={(booking, clickedDate) => {
+                  setOccurrenceDate(clickedDate);
+                  setRemoveScope("THIS_DATE");
+                  setSelectedRemoveDates([clickedDate]);
+                  setSelected(booking as B);
+                }}
+              />
+            ) : (
+              <div className="divide-y">
+                {(bookings ?? []).map((b) => (
+                  <button
+                    key={b.bookingId}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setOccurrenceDate(b.startDate);
+                      setRemoveScope("THIS_DATE");
+                      setSelected(b);
+                    }}
+                    className={`grid w-full grid-cols-6 gap-3 border-l-4 p-4 text-left ${colors[b.status] || ""}`}
+                  >
+                    <b>
+                      {b.startDate} → {b.endDate}
+                    </b>
+                    <span>
+                      {b.createdBy?.fullName ||
+                        b.bookedBy?.fullName ||
+                        "Unknown creator"}
+                      <br />
+                      {b.createdBy?.email ||
+                        b.bookedBy?.email ||
+                        "Email unavailable"}
+                    </span>
+                    <span>{b.practice.name}</span>
+                    <span>{b.stream.name}</span>
+                    <span>
+                      {(b.vms ?? []).map((v) => v.vmName).join(", ") ||
+                        "No VMs"}
+                    </span>
+                    <b>{b.status}</b>
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+          {selected && dialog !== "action" && (
+            <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4">
+              <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded bg-white p-6">
+                <div className="flex justify-between">
+                  <h2 className="text-xl font-bold">Booking Details</h2>
+                  <button onClick={() => setSelected(null)}>
+                    <X />
+                  </button>
+                </div>
+                <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                  <p>
+                    <b>Created By:</b>{" "}
+                    {selected.createdBy?.fullName ||
+                      selected.bookedBy?.fullName ||
+                      "Unknown creator"}
+                    <br />
+                    {selected.createdBy?.email ||
+                      selected.bookedBy?.email ||
+                      "Email unavailable"}
+                  </p>
+                  <p>
+                    <b>Status:</b> {selected.status}
+                  </p>
+                  <p>
+                    <b>Practice:</b> {selected.practice.name}
+                  </p>
+                  <p>
+                    <b>Stream:</b> {selected.stream.name}
+                  </p>
+                  <p>
+                    <b>Start:</b> {selected.startDate}{" "}
+                    {selected.startTime || "09:00"}
+                  </p>
+
+                  <p>
+                    <b>End:</b> {selected.endDate} {selected.endTime || "18:00"}
+                  </p>
+                  <p>
+                    <b>Reason:</b> {selected.reason || "-"}
+                  </p>
+                </div>
+                <div className="mt-5 grid gap-2 sm:grid-cols-3">
+                  {(isUserViewer
+                    ? ownedBookingIds.has(selected.bookingId) &&
+                      selected.status !== "ADMIN_TEAM" &&
+                      !selected.isAdminBooking &&
+                      (selected.status === "CONFIRMED" ||
+                        selected.status === "OVERRIDDEN")
+                      ? ["override", "remove"]
+                      : []
+                    : selected.status === "ADMIN_BOOKING" ||
+                        selected.status === "ADMIN_TEAM" ||
+                        selected.status === "CONFIRMED" ||
+                        selected.status === "OVERRIDDEN"
+                      ? ["override", "remove"]
+                      : selected.status === "CONFLICT_REQUEST" ||
+                          selected.status === "FUTURE_REQUEST" ||
+                          selected.status === "WAITING"
+                        ? ["approve", "reject"]
+                        : []
+                  ) /**
+                   * hide-ended-booking-actions
+                   */
+                    .filter(
+                      () =>
+                        selected &&
+                        !bookingHasEnded(
+                          selected.endDate,
+                          selected.endTime ?? undefined,
+                        ),
+                    )
+                    .map((x) => (
+                      <button
+                        key={x}
+                        type="button"
+                        onClick={() => {
+                          openBookingAction(x as "override" | "remove");
+                        }}
+                        className={[
+                          "rounded-lg border p-4 text-left transition",
+                          x === "remove"
+                            ? "border-red-300 " +
+                              "bg-red-50 " +
+                              "text-red-800 " +
+                              "hover:bg-red-100"
+                            : "border-blue-700 " +
+                              "bg-blue-700 " +
+                              "text-white " +
+                              "hover:bg-blue-800",
+                        ].join(" ")}
+                      >
+                        <span className="block font-bold">
+                          {x === "override" ? "Edit booking" : "Remove booking"}
+                        </span>
+
+                        <span className="mt-1 block text-xs opacity-80">
+                          {x === "override"
+                            ? "Change the booking " + "date, time, or duration."
+                            : "Remove this booking " +
+                              "while preserving history."}
+                        </span>
+                      </button>
+                    ))}
+                </div>
+                {(selected.overrideHistory?.length ?? 0) > 0 && (
+                  <div className="mt-5">
+                    <b>Override History</b>
+                    <pre className="mt-2 overflow-auto rounded bg-slate-950 p-3 text-xs text-white">
+                      {JSON.stringify(selected.overrideHistory, null, 2)}
+                    </pre>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+          {dialog && dialog !== "legend" && (
+            <div
+              className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-black/70 p-4"
+              onWheel={(event) => {
+                event.stopPropagation();
+              }}
+            >
+              <div className="mx-auto my-4 max-h-[calc(100dvh-2rem)] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-xl bg-white p-6 shadow-2xl">
+                <div className="flex justify-between">
+                  <h2 className="text-xl font-bold">
+                    {dialog === "booking"
+                      ? bookingType === "ADMIN_TEAM"
+                        ? "Create Admin Team Booking"
+                        : "Create Stream Booking"
+                      : action === "override"
+                        ? "Edit booking"
+                        : action === "remove"
+                          ? "Remove booking"
+                          : "Booking action"}
+                  </h2>
+                  <button type="button" onClick={() => setDialog(null)}>
+                    <X />
+                  </button>
+                </div>
+
+                {/* remove-past-message-guard */}
+                {message &&
+                  !(
+                    action === "remove" &&
+                    message === "Past dates cannot be booked"
+                  ) && (
+                    <p className="mt-3 rounded bg-red-50 p-3">
+                      {visibleActionMessage}
+                    </p>
+                  )}
+
+                {dialog === "booking" && (
+                  <>
+                    {!isUserViewer && (
+                      <label className="mt-4 block">
+                        <span className="text-sm font-bold">Booking Type</span>
+                        <select
+                          value={bookingType}
+                          onChange={(event) =>
+                            setBookingType(
+                              event.target.value as "STREAM" | "ADMIN_TEAM",
+                            )
+                          }
+                          className="mt-2 h-11 w-full rounded border px-3"
+                        >
+                          <option value="STREAM">Stream Booking</option>
+                          <option value="ADMIN_TEAM">Admin Team Booking</option>
+                        </select>
+                      </label>
+                    )}
+                    <label className="mt-3 block">
+                      <span className="text-sm font-bold">Purpose</span>
+                      <select
+                        value={purpose}
+                        onChange={(event) => setPurpose(event.target.value)}
+                        className="mt-2 h-11 w-full rounded border px-3"
+                      >
+                        <option value="">Select purpose</option>
+                        {(purposes ?? []).map((item) => (
+                          <option key={item.purposeId} value={item.name}>
+                            {item.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    {bookingType === "STREAM" && (
+                      <div className="mt-3 space-y-3">
+                        <label className="block">
+                          <span className="text-sm font-bold">Practice</span>
+
+                          <select
+                            value={bookingPractice}
+                            onChange={(event) => {
+                              setBookingPractice(event.target.value);
+
+                              setBookingStream("");
+                            }}
+                            className="mt-2 h-11 w-full rounded border border-slate-300 px-3"
+                          >
+                            <option value="">Select Practice</option>
+
+                            {(practices ?? []).map((item) => (
+                              <option
+                                key={item.practice_id}
+                                value={item.practice_id}
+                              >
+                                {item.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+
+                        <label className="block">
+                          <span className="text-sm font-bold">Stream</span>
+
+                          <select
+                            value={bookingStream}
+                            onChange={(event) => {
+                              setBookingStream(event.target.value);
+                            }}
+                            className="mt-2 h-11 w-full rounded border border-slate-300 px-3 disabled:bg-slate-100 disabled:text-slate-400"
+                          >
+                            <option value="">
+                              {bookingPractice
+                                ? (availableBookingStreams?.length ?? 0) > 0
+                                  ? "Select Stream"
+                                  : "No active Streams available"
+                                : "Select Practice first"}
+                            </option>
+
+                            {(availableBookingStreams ?? []).map((item) => (
+                              <option
+                                key={item.fabric_id}
+                                value={item.fabric_id}
+                              >
+                                {item.name}
+                              </option>
+                            ))}
+                          </select>
+
+                          {bookingStream && (
+                            <StreamApprovedVmsPanel streamId={bookingStream} />
+                          )}
+
+                          {bookingPractice &&
+                            (availableBookingStreams?.length ?? 0) === 0 && (
+                              <p className="mt-2 text-xs text-amber-700">
+                                The selected Practice has no active Streams.
+                              </p>
+                            )}
+                        </label>
+                      </div>
+                    )}
+
+                    {(dialog === "booking" || action === "override") && (
+                      <label className="mt-4 flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
+                        <input
+                          type="checkbox"
+                          checked={fullDay}
+                          onChange={(event) => {
+                            setFullDay(event.target.checked);
+
+                            if (event.target.checked) {
+                              setStartTime("00:00");
+                              setEndTime("23:59");
+                            } else {
+                              setStartTime("09:00");
+                              setEndTime("18:00");
+                            }
+                          }}
+                          className="mt-1"
+                        />
+
+                        <span>
+                          <strong>Full Day</strong>
+
+                          <span className="mt-1 block text-xs text-slate-500">
+                            Disable Full Day when the booking is needed only for
+                            specific hours.
+                          </span>
+                        </span>
+                      </label>
+                    )}
+
+                    {(dialog === "booking" || action === "override") && (
+                      <div className="mt-3 grid grid-cols-2 gap-3">
+                        <label>
+                          <span className="text-xs font-bold">Start Date</span>
+                          <input
+                            type="date"
+                            value={start}
+                            onChange={(event) => setStart(event.target.value)}
+                            className="mt-1 h-11 w-full rounded border px-2"
+                            min={todayDateKey}
+                          />
+                        </label>
+
+                        <label>
+                          <span className="text-xs font-bold">End Date</span>
+                          <input
+                            type="date"
+                            value={end}
+                            onChange={(event) => setEnd(event.target.value)}
+                            className="mt-1 h-11 w-full rounded border px-2"
+                            min={start || todayDateKey}
+                          />
+                        </label>
+                      </div>
+                    )}
+                    {dialog === "booking" &&
+                      bookingType === "ADMIN_TEAM" &&
+                      start &&
+                      end && (
+                        <DailyAvailabilitySelector
+                          endpoint={availabilityEndpoint}
+                          requestContext={availabilityRequestContext}
+                          startDate={start}
+                          endDate={end}
+                          fullDay={fullDay}
+                          commonStartTime={startTime}
+                          commonEndTime={endTime}
+                          onChange={setDailySlots}
+                          onValidityChange={setDailySlotsValid}
+                        />
+                      )}
+
+                    {!fullDay && (
+                      <div className="mt-3 grid grid-cols-2 gap-3">
+                        <label>
+                          <span className="text-xs font-bold">Start Time</span>
+
+                          <input
+                            type="time"
+                            value={startTime}
+                            onChange={(event) =>
+                              setStartTime(event.target.value)
+                            }
+                            className="mt-1 h-11 w-full rounded border border-slate-300 px-3"
+                          />
+                        </label>
+
+                        <label>
+                          <span className="text-xs font-bold">End Time</span>
+
+                          <input
+                            type="time"
+                            value={endTime}
+                            min={start === end ? startTime : undefined}
+                            onChange={(event) => setEndTime(event.target.value)}
+                            className="mt-1 h-11 w-full rounded border border-slate-300 px-3"
+                          />
+                        </label>
+                      </div>
+                    )}
+
+                    {bookingType === "STREAM" && bookingHasConflict && (
+                      <div
+                        role="alert"
+                        className="mt-4 rounded-lg border-2 border-red-400 bg-red-50 p-4 text-sm text-red-900"
+                      >
+                        <strong className="block text-base">
+                          Selected date and time are unavailable
+                        </strong>
+
+                        <p className="mt-1">
+                          The booking overlaps an existing active booking. Admin
+                          Team bookings cannot overlap any Practice or Stream
+                          booking.
+                        </p>
+
+                        <div className="mt-3 rounded border border-red-200 bg-white p-3">
+                          <strong className="block">Existing booking:</strong>
+
+                          {conflictSummary.map((item) => (
+                            <span key={item} className="mt-1 block">
+                              {item}
+                            </span>
+                          ))}
+                        </div>
+
+                        <p className="mt-3 font-semibold">
+                          Disable Full Day and select an available time, or
+                          choose a different date.
+                        </p>
+                      </div>
+                    )}
+
+                    {!fullDay && timeValidationMessage && (
+                      <div
+                        role="alert"
+                        className="mt-3 rounded-lg border border-red-300 bg-red-50 p-3 text-sm font-semibold text-red-800"
+                      >
+                        {timeValidationMessage}
+                      </div>
+                    )}
+
+                    {action === "override" && (
+                      <label className="mt-3 flex gap-2">
+                        <input
+                          type="checkbox"
+                          checked={allow}
+                          onChange={(event) => setAllow(event.target.checked)}
+                        />
+                        Allow intentional conflict
+                      </label>
+                    )}
+
+                    {action === "remove" && (
+                      <label className="mt-3 block">
+                        After removal
+                        <select
+                          className="mt-2 h-11 w-full rounded border"
+                          value={openDates ? "open" : "block"}
+                          onChange={(event) =>
+                            setOpenDates(event.target.value === "open")
+                          }
+                        >
+                          <option value="open">Open dates for booking</option>
+                          <option value="block">Keep dates blocked</option>
+                        </select>
+                      </label>
+                    )}
+
+                    {/* stream-booking-availability-panel */}
+                    {dialog === "booking" &&
+                      bookingType === "STREAM" &&
+                      bookingPractice &&
+                      bookingStream &&
+                      start &&
+                      end && (
+                        <div
+                          data-stream-booking-availability="true"
+                          className="space-y-3"
+                        >
+                          <DailyAvailabilitySelector
+                            endpoint={availabilityEndpoint}
+                            requestContext={availabilityRequestContext}
+                            startDate={start}
+                            endDate={end}
+                            fullDay={fullDay}
+                            commonStartTime={startTime}
+                            commonEndTime={endTime}
+                            onChange={setDailySlots}
+                            onValidityChange={setDailySlotsValid}
+                          />
+                        </div>
+                      )}
+
+                    <textarea
+                      className="mt-3 w-full rounded border p-3"
+                      rows={4}
+                      value={reason}
+                      onChange={(event) => setReason(event.target.value)}
+                      placeholder="Mandatory reason"
+                    />
+
+                    <div className="mt-1 flex items-center justify-between text-xs">
+                      <span
+                        className={
+                          reason.trim().length > 0 && reason.trim().length < 5
+                            ? "text-red-700"
+                            : "text-slate-500"
+                        }
+                      >
+                        Minimum 5 characters
+                      </span>
+
+                      <span className="text-slate-500">
+                        {reason.trim().length}
+                        {" / 500"}
+                      </span>
+                    </div>
+
+                    {!canConfirm && (
+                      <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+                        {bookingHasConflict
+                          ? "The selected date and time overlap an " +
+                            "existing booking. Choose an available time."
+                          : !hasValidReason
+                            ? "Enter a reason containing " +
+                              "at least 5 characters."
+                            : !purpose
+                              ? "Select a Purpose."
+                              : !hasValidDateRange
+                                ? "Select a valid Start " + "Date and End Date."
+                                : !hasValidTimeRange
+                                  ? "For a same-day timed " +
+                                    "booking, End Time must " +
+                                    "be later than Start Time."
+                                  : dialog === "booking" &&
+                                      bookingType === "STREAM" &&
+                                      !bookingPractice
+                                    ? "Select a Practice."
+                                    : dialog === "booking" &&
+                                        bookingType === "STREAM" &&
+                                        !bookingStream
+                                      ? "Select a Stream."
+                                      : "Complete all required " + "fields."}
+                      </div>
+                    )}
+
+                    {visibleActionMessage && (
+                      <div
+                        className={[
+                          "mt-4 rounded-lg border p-3 text-sm",
+                          message.startsWith("Submitting")
+                            ? "border-blue-200 " +
+                              "bg-blue-50 " +
+                              "text-blue-800"
+                            : "border-red-200 " + "bg-red-50 " + "text-red-800",
+                        ].join(" ")}
+                      >
+                        {visibleActionMessage}
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void handleConfirm();
+                      }}
+                      disabled={!canConfirm || submitting}
+                      aria-disabled={!canConfirm || submitting}
+                      className={[
+                        "mt-4 h-12 w-full rounded-lg font-bold text-white shadow-sm transition",
+                        canConfirm && !submitting
+                          ? "cursor-pointer bg-blue-700 " +
+                            "hover:bg-blue-800 " +
+                            "active:bg-blue-900"
+                          : "cursor-not-allowed " + "bg-blue-300 opacity-70",
+                      ].join(" ")}
+                    >
+                      {submitting ? "Submitting..." : "Confirm"}
+                    </button>
+                  </>
+                )}
+
+                {dialog === "action" && selected && (
+                  <div className="mt-5">
+                    {action === "override" && (
+                      <>
+                        <p className="text-sm text-slate-600">
+                          Change the booking date or time. Previous values
+                          remain available in the audit history.
+                        </p>
+
+                        <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm">
+                          <p>
+                            <b>Practice:</b> {selected.practice.name}
+                          </p>
+
+                          <p className="mt-1">
+                            <b>Stream:</b> {selected.stream.name}
+                          </p>
+                        </div>
+
+                        <label className="mt-4 flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
+                          <input
+                            type="checkbox"
+                            checked={fullDay}
+                            onChange={(event) => {
+                              const checked = event.target.checked;
+
+                              setFullDay(checked);
+
+                              if (checked) {
+                                setStartTime("00:00");
+                                setEndTime("23:59");
+                              } else {
+                                setStartTime("09:00");
+                                setEndTime("18:00");
+                              }
+                            }}
+                            className="mt-1"
+                          />
+
+                          <span>
+                            <strong>Full Day</strong>
+
+                            <span className="mt-1 block text-xs text-slate-500">
+                              Disable Full Day when the booking is required only
+                              for specific hours.
+                            </span>
+                          </span>
+                        </label>
+
+                        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                          <label>
+                            <span className="text-sm font-bold">
+                              Start Date
+                            </span>
+
+                            <input
+                              type="date"
+                              value={start}
+                              min={todayDateKey}
+                              onChange={(event) => {
+                                const value = event.target.value;
+
+                                setStart(value);
+
+                                if (end && end < value) {
+                                  setEnd(value);
+                                }
+                              }}
+                              className="mt-1 h-11 w-full rounded-lg border border-slate-300 px-3"
+                            />
+                          </label>
+
+                          <label>
+                            <span className="text-sm font-bold">End Date</span>
+
+                            <input
+                              type="date"
+                              value={end}
+                              min={start || todayDateKey}
+                              onChange={(event) => setEnd(event.target.value)}
+                              className="mt-1 h-11 w-full rounded-lg border border-slate-300 px-3"
+                            />
+                          </label>
+                        </div>
+
+                        {!fullDay && (
+                          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                            <label>
+                              <span className="text-sm font-bold">
+                                Start Time
+                              </span>
+
+                              <input
+                                type="time"
+                                value={startTime}
+                                onChange={(event) =>
+                                  setStartTime(event.target.value)
+                                }
+                                className="mt-1 h-11 w-full rounded-lg border border-slate-300 px-3"
+                              />
+                            </label>
+
+                            <label>
+                              <span className="text-sm font-bold">
+                                End Time
+                              </span>
+
+                              <input
+                                type="time"
+                                value={endTime}
+                                min={start === end ? startTime : undefined}
+                                onChange={(event) =>
+                                  setEndTime(event.target.value)
+                                }
+                                className="mt-1 h-11 w-full rounded-lg border border-slate-300 px-3"
+                              />
+                            </label>
+                          </div>
+                        )}
+
+                        <label className="mt-4 flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4">
+                          <input
+                            type="checkbox"
+                            checked={allow}
+                            onChange={(event) => setAllow(event.target.checked)}
+                            className="mt-1"
+                          />
+
+                          <span>
+                            <strong>Allow intentional conflict</strong>
+
+                            <span className="mt-1 block text-xs text-amber-800">
+                              Enable only when the Admin intentionally accepts
+                              an overlapping allocation.
+                            </span>
+                          </span>
+                        </label>
+                      </>
+                    )}
+
+                    {action === "remove" && (
+                      <>
+                        <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                          This removes the booking from active Calendar and List
+                          views. The record remains available in audit and Page
+                          Log history.
+                        </div>
+
+                        <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm">
+                          <p>
+                            <b>Practice:</b> {selected.practice.name}
+                          </p>
+
+                          <p className="mt-1">
+                            <b>Stream:</b> {selected.stream.name}
+                          </p>
+
+                          <p className="mt-1">
+                            <b>Dates:</b>{" "}
+                            {selectedHasRelatedDates
+                              ? selectedSeriesStart
+                              : selected.startDate}
+                            {" to "}
+                            {selectedHasRelatedDates
+                              ? selectedSeriesEnd
+                              : selected.endDate}
+                          </p>
+                        </div>
+
+                        {selectedHasRelatedDates && (
+                          <section className="mt-4 rounded-lg border border-red-300 bg-red-50 p-4">
+                            <div className="flex items-start justify-between gap-4">
+                              <div>
+                                <h3 className="font-bold text-red-900">
+                                  Select multiple dates?
+                                </h3>
+
+                                <p className="mt-1 text-xs leading-5 text-red-800">
+                                  The clicked calendar day is{" "}
+                                  <b>{occurrenceDate || selected.startDate}</b>.
+                                </p>
+                              </div>
+
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-label="Select multiple dates to remove"
+                                aria-checked={removeScope === "SELECTED_DATES"}
+                                onClick={() => {
+                                  const clickedDate =
+                                    occurrenceDate || selected.startDate;
+
+                                  if (removeScope === "SELECTED_DATES") {
+                                    setRemoveScope("THIS_DATE");
+                                    setSelectedRemoveDates([clickedDate]);
+                                  } else {
+                                    setRemoveScope("SELECTED_DATES");
+
+                                    setSelectedRemoveDates([clickedDate]);
+                                  }
+                                }}
+                                className={[
+                                  "relative h-7 w-12 shrink-0 rounded-full transition",
+                                  removeScope === "SELECTED_DATES"
+                                    ? "bg-red-700"
+                                    : "bg-slate-300",
+                                ].join(" ")}
+                              >
+                                <span
+                                  className={[
+                                    "absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all",
+                                    removeScope === "SELECTED_DATES"
+                                      ? "left-6"
+                                      : "left-1",
+                                  ].join(" ")}
+                                />
+                              </button>
+                            </div>
+
+                            {removeScope === "SELECTED_DATES" ? (
+                              <div className="mt-4 rounded-lg border border-red-300 bg-white p-4">
+                                <div className="flex flex-wrap items-center justify-between gap-3">
+                                  <strong className="text-red-900">
+                                    Select booked dates to remove
+                                  </strong>
+
+                                  <div className="flex flex-wrap gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setSelectedRemoveDates(
+                                          selectedBookedDates,
+                                        )
+                                      }
+                                      className="rounded border border-red-300 px-3 py-1.5 text-xs font-bold text-red-800 hover:bg-red-50"
+                                    >
+                                      Select all
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setSelectedRemoveDates([
+                                          occurrenceDate || selected.startDate,
+                                        ])
+                                      }
+                                      className="rounded border border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                                    >
+                                      Clicked day only
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div className="mt-3 max-h-52 space-y-2 overflow-y-auto overscroll-contain pr-2">
+                                  {selectedBookedDates.map((bookedDate) => (
+                                    <label
+                                      key={bookedDate}
+                                      className={[
+                                        "flex cursor-pointer items-center gap-3 rounded-lg border p-3",
+                                        selectedRemoveDates.includes(bookedDate)
+                                          ? "border-red-400 bg-red-50"
+                                          : "border-slate-200 bg-white hover:bg-slate-50",
+                                      ].join(" ")}
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={selectedRemoveDates.includes(
+                                          bookedDate,
+                                        )}
+                                        onChange={(event) => {
+                                          setSelectedRemoveDates((current) => {
+                                            if (event.target.checked) {
+                                              return Array.from(
+                                                new Set([
+                                                  ...current,
+                                                  bookedDate,
+                                                ]),
+                                              ).sort();
+                                            }
+
+                                            return current.filter(
+                                              (item) => item !== bookedDate,
+                                            );
+                                          });
+                                        }}
+                                      />
+
+                                      <span className="font-semibold">
+                                        {bookedDate}
+
+                                        {bookedDate ===
+                                          (occurrenceDate ||
+                                            selected.startDate) && (
+                                          <span className="ml-2 rounded bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-blue-800">
+                                            Clicked day
+                                          </span>
+                                        )}
+                                      </span>
+                                    </label>
+                                  ))}
+                                </div>
+
+                                <p className="mt-3 text-xs font-bold text-red-800">
+                                  {selectedRemoveDates.length} of{" "}
+                                  {selectedBookedDates.length} booked date(s)
+                                  selected.
+                                </p>
+
+                                {selectedRemoveDates.length === 0 && (
+                                  <p className="mt-2 rounded border border-amber-300 bg-amber-50 p-2 text-xs font-semibold text-amber-900">
+                                    Select at least one booked date.
+                                  </p>
+                                )}
+                              </div>
+                            ) : (
+                              <div className="mt-4 rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900">
+                                <strong className="block">
+                                  Remove only this day
+                                </strong>
+
+                                <span className="mt-1 block text-xs">
+                                  Only {occurrenceDate || selected.startDate}{" "}
+                                  will be removed. Other dates will remain
+                                  booked.
+                                </span>
+                              </div>
+                            )}
+                          </section>
+                        )}
+
+                        <fieldset className="mt-4 rounded-lg border border-slate-300 p-4">
+                          <legend className="px-2 font-bold">
+                            Slot availability after removal
+                          </legend>
+
+                          <label className="mt-2 flex cursor-pointer items-start gap-3">
+                            <input
+                              type="radio"
+                              name="remove-slot-behaviour"
+                              checked={openDates}
+                              onChange={() => setOpenDates(true)}
+                              className="mt-1"
+                            />
+
+                            <span>
+                              <strong>Release the slot</strong>
+
+                              <span className="mt-1 block text-xs text-slate-500">
+                                Other teams can book this date and time.
+                              </span>
+                            </span>
+                          </label>
+
+                          <label className="mt-4 flex cursor-pointer items-start gap-3">
+                            <input
+                              type="radio"
+                              name="remove-slot-behaviour"
+                              checked={!openDates}
+                              onChange={() => setOpenDates(false)}
+                              className="mt-1"
+                            />
+
+                            <span>
+                              <strong>Keep the slot blocked</strong>
+
+                              <span className="mt-1 block text-xs text-slate-500">
+                                The booking is removed, but this slot stays
+                                unavailable.
+                              </span>
+                            </span>
+                          </label>
+                        </fieldset>
+                      </>
+                    )}
+
+                    <label className="mt-4 block">
+                      <span className="text-sm font-bold">
+                        {action === "remove"
+                          ? isUserViewer
+                            ? "Cancellation reason"
+                            : "Removal reason"
+                          : "Reason for change"}
+                      </span>
+
+                      <textarea
+                        value={reason}
+                        onChange={(event) => setReason(event.target.value)}
+                        maxLength={500}
+                        rows={4}
+                        placeholder={
+                          action === "remove"
+                            ? "Explain why this booking " + "is being removed"
+                            : "Explain why this booking " + "is being changed"
+                        }
+                        className="mt-1 w-full rounded-lg border border-slate-300 p-3"
+                      />
+
+                      <span
+                        className={[
+                          "mt-1 block text-xs",
+                          reason.trim().length > 0 && reason.trim().length < 5
+                            ? "text-red-700"
+                            : "text-slate-500",
+                        ].join(" ")}
+                      >
+                        Minimum 5 characters. {reason.trim().length}
+                        {" / 500"}
+                      </span>
+                    </label>
+
+                    {visibleActionMessage && (
+                      <div className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+                        {visibleActionMessage}
+                      </div>
+                    )}
+
+                    <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDialog(null);
+                          setAction("");
+                          setMessage("");
+                        }}
+                        disabled={submitting}
+                        className="h-11 rounded-lg border border-slate-300 bg-white px-5 font-bold text-slate-700 hover:bg-slate-50"
+                      >
+                        Cancel
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void handleConfirm();
+                        }}
+                        disabled={
+                          submitting ||
+                          reason.trim().length < 5 ||
+                          (action === "remove" &&
+                            removeScope === "SELECTED_DATES" &&
+                            selectedRemoveDates.length === 0) ||
+                          (action === "override" &&
+                            (!start ||
+                              !end ||
+                              start < todayDateKey ||
+                              end < start ||
+                              (!fullDay &&
+                                (!startTime ||
+                                  !endTime ||
+                                  (start === end && endTime <= startTime)))))
+                        }
+                        className={[
+                          "h-11 rounded-lg px-5 font-bold text-white transition",
+                          submitting || reason.trim().length < 5
+                            ? "cursor-not-allowed " + "bg-slate-300"
+                            : action === "remove"
+                              ? "bg-red-700 " + "hover:bg-red-800"
+                              : "bg-blue-700 " + "hover:bg-blue-800",
+                        ].join(" ")}
+                      >
+                        {submitting
+                          ? "Processing..."
+                          : action === "remove"
+                            ? selected.startDate !== selected.endDate &&
+                              removeScope === "THIS_DATE"
+                              ? `Remove only ${
+                                  occurrenceDate || selected.startDate
+                                }`
+                              : "Remove complete booking"
+                            : "Save changes"}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+          {dialog === "legend" && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+              <div className="w-full max-w-md rounded bg-white p-6">
+                <div className="flex justify-between">
+                  <h2 className="font-bold">Calendar Colors</h2>
+                  <button onClick={() => setDialog(null)}>
+                    <X />
+                  </button>
+                </div>
+                <div className="mt-4 space-y-2">
+                  {Object.entries(colors).map(([k, v]) => (
+                    <div key={k} className={`border-l-4 p-2 ${v}`}>
+                      {k}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </AdminPageTabs>
+  );
+}
