@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Router, type Response } from "express";
 import bcrypt from "bcrypt";
+import nodemailer from "nodemailer";
 import { z } from "zod";
 import {
   requireAuthenticatedUser,
@@ -31,12 +32,91 @@ const actor = (r: Response) => r.locals.currentUser as Actor;
 const p = (v: string | string[] | undefined) =>
   Array.isArray(v) ? (v[0] ?? "") : (v ?? "");
 const reason = z.string().trim().min(3).max(500);
+function smtpEnvironment() {
+  return {
+    smtpHost: process.env.SMTP_HOST?.trim() || "smtp.gmail.com",
+    smtpPort: Number(process.env.SMTP_PORT || "587"),
+    smtpUsername: process.env.SMTP_USERNAME?.trim() || "",
+    smtpPassword: process.env.SMTP_PASSWORD?.replace(/\\s+/g, "") || "",
+    senderEmail:
+      process.env.SMTP_FROM_EMAIL?.trim() ||
+      process.env.SMTP_USERNAME?.trim() ||
+      "",
+    senderName: process.env.SMTP_FROM_NAME?.trim() || "Mac Mini Fabric Control",
+    replyToEmail:
+      process.env.SMTP_REPLY_TO_EMAIL?.trim() ||
+      process.env.SMTP_FROM_EMAIL?.trim() ||
+      "",
+    useSsl: process.env.SMTP_USE_SSL?.toLowerCase() === "true",
+    useTls: process.env.SMTP_USE_TLS?.toLowerCase() !== "false",
+    timeoutSeconds: Number(process.env.SMTP_TIMEOUT_SECONDS || "30"),
+  };
+}
+
 async function emailSettings() {
-  return EmailSettingsModel.findOneAndUpdate(
-    { settingsId: "PRIMARY" },
-    { $setOnInsert: { settingsId: "PRIMARY" } },
-    { upsert: true, new: true },
+  const values = smtpEnvironment();
+
+  const settings = await EmailSettingsModel.findOneAndUpdate(
+    {
+      settingsId: "PRIMARY",
+    },
+    {
+      $setOnInsert: {
+        settingsId: "PRIMARY",
+        senderName: values.senderName,
+        senderEmail: values.senderEmail,
+        replyToEmail: values.replyToEmail,
+        smtpHost: values.smtpHost,
+        smtpPort: values.smtpPort,
+        encryptionMode: values.useSsl
+          ? "SSL"
+          : values.useTls
+            ? "STARTTLS"
+            : "NONE",
+        smtpUsername: values.smtpUsername,
+        encryptedPassword: values.smtpPassword,
+        enabled: true,
+        connectionTimeoutSeconds: values.timeoutSeconds,
+      },
+    },
+    {
+      upsert: true,
+      new: true,
+    },
   );
+
+  let changed = false;
+
+  if (!settings.senderName && values.senderName) {
+    settings.senderName = values.senderName;
+    changed = true;
+  }
+
+  if (!settings.senderEmail && values.senderEmail) {
+    settings.senderEmail = values.senderEmail;
+    changed = true;
+  }
+
+  if (!settings.replyToEmail && values.replyToEmail) {
+    settings.replyToEmail = values.replyToEmail;
+    changed = true;
+  }
+
+  if (!settings.smtpUsername && values.smtpUsername) {
+    settings.smtpUsername = values.smtpUsername;
+    changed = true;
+  }
+
+  if (!settings.encryptedPassword && values.smtpPassword) {
+    settings.encryptedPassword = values.smtpPassword;
+    changed = true;
+  }
+
+  if (changed) {
+    await settings.save();
+  }
+
+  return settings;
 }
 function emailDto(s: any) {
   return {
@@ -102,26 +182,86 @@ emailCompletionRouter.put("/settings", async (q, r, n) => {
   }
 });
 emailCompletionRouter.post("/test", async (q, r, n) => {
+  const settings = await emailSettings();
+
   try {
     const recipient = z
       .string()
       .email()
       .parse(q.body.recipient ?? q.body.recipient_email);
-    const s = await emailSettings();
-    if (!s.smtpUsername || !s.encryptedPassword) {
-      r.status(422).json({ detail: "Complete SMTP settings before testing." });
+
+    if (!settings.smtpUsername || !settings.encryptedPassword) {
+      r.status(422).json({
+        detail: "Complete SMTP settings before testing.",
+      });
       return;
     }
-    s.lastTestStatus = "SUCCESS";
-    s.lastTestAt = new Date();
-    s.lastTestError = null;
-    await s.save();
-    r.json({
-      message: `SMTP configuration validated for ${recipient}.`,
-      deliveryAttempted: false,
+
+    const encryptionMode = String(
+      settings.encryptionMode || "STARTTLS",
+    ).toUpperCase();
+
+    const secure =
+      encryptionMode === "SSL" || Number(settings.smtpPort) === 465;
+
+    const timeout = Number(settings.connectionTimeoutSeconds || 30) * 1000;
+
+    const transporter = nodemailer.createTransport({
+      host: settings.smtpHost,
+      port: Number(settings.smtpPort),
+      secure,
+      requireTLS: !secure && encryptionMode === "STARTTLS",
+      auth: {
+        user: settings.smtpUsername,
+        pass: String(settings.encryptedPassword).replace(/\\s+/g, ""),
+      },
+      connectionTimeout: timeout,
+      greetingTimeout: timeout,
+      socketTimeout: timeout,
     });
-  } catch (e) {
-    n(e);
+
+    await transporter.verify();
+
+    const result = await transporter.sendMail({
+      from: {
+        name: settings.senderName || "Mac Mini Fabric Control",
+        address: settings.senderEmail || settings.smtpUsername,
+      },
+      to: recipient,
+      replyTo:
+        settings.replyToEmail || settings.senderEmail || settings.smtpUsername,
+      subject: "Fabric Control SMTP test",
+      text: "This is a test email from the Fabric Control application. SMTP delivery is working.",
+      html: "<p>This is a test email from the <strong>Fabric Control</strong> application.</p><p>SMTP delivery is working.</p>",
+    });
+
+    settings.lastTestStatus = "SUCCESS";
+    settings.lastTestAt = new Date();
+    settings.lastTestError = null;
+
+    await settings.save();
+
+    r.json({
+      message: `Test email sent to ${recipient}.`,
+      deliveryAttempted: true,
+      accepted: result.accepted,
+      rejected: result.rejected,
+      messageId: result.messageId,
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "SMTP test failed.";
+
+    settings.lastTestStatus = "FAILED";
+    settings.lastTestAt = new Date();
+    settings.lastTestError = message;
+
+    await settings.save();
+
+    r.status(502).json({
+      detail: `SMTP test failed: ${message}`,
+      deliveryAttempted: true,
+    });
   }
 });
 
