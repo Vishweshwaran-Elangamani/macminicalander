@@ -58,6 +58,13 @@ type Block = {
 type P = { practice_id: string; name: string };
 type S = { fabric_id: string; practice_id: string; name: string };
 type Purpose = { purposeId: string; name: string; description: string | null };
+type ConflictPriority = {
+  priorityId: string;
+  name: string;
+  score: number;
+  responseMinutes: number;
+  finalDecisionBufferMinutes: number;
+};
 
 type ApiDetail =
   | string
@@ -323,6 +330,106 @@ export function AdminCalendarPage({
   const [dailySlots, setDailySlots] = useState<SelectedDailySlot[]>([]);
 
   const [dailySlotsValid, setDailySlotsValid] = useState(false);
+  const [conflictOpen, setConflictOpen] = useState(false);
+  const [conflictPriorities, setConflictPriorities] = useState<
+    ConflictPriority[]
+  >([]);
+  const [conflictPractice, setConflictPractice] = useState("");
+  const [conflictStream, setConflictStream] = useState("");
+  const [conflictDate, setConflictDate] = useState("");
+  const [conflictStartTime, setConflictStartTime] = useState("09:00");
+  const [conflictEndTime, setConflictEndTime] = useState("10:00");
+  const [conflictPriorityId, setConflictPriorityId] = useState("");
+  const [conflictNotes, setConflictNotes] = useState("");
+  const [conflictSubmitting, setConflictSubmitting] = useState(false);
+
+  const conflictStreams = useMemo(
+    () => streams.filter((item) => item.practice_id === conflictPractice),
+    [conflictPractice, streams],
+  );
+
+  async function openConflictRequest() {
+    if (!selected) return;
+    try {
+      const response = await fetch("/api/conflict-priorities", {
+        credentials: "include",
+      });
+      const payload = await response.json();
+      if (!response.ok)
+        throw new Error(payload.detail || "Unable to load priorities.");
+      const nextPriorities = Array.isArray(payload.priorities)
+        ? payload.priorities
+        : [];
+      setConflictPriorities(nextPriorities);
+      setConflictPriorityId(nextPriorities[0]?.priorityId || "");
+      setConflictPractice(practices[0]?.practice_id || "");
+      setConflictStream("");
+      setConflictDate(selected.startDate);
+      setConflictStartTime(
+        selected.fullDay ? "00:00" : selected.startTime || "09:00",
+      );
+      setConflictEndTime(
+        selected.fullDay ? "23:59" : selected.endTime || "18:00",
+      );
+      setConflictNotes("");
+      setMessage("");
+      setConflictOpen(true);
+    } catch (error) {
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : "Unable to open conflict request.",
+      );
+    }
+  }
+
+  async function submitConflictRequest() {
+    if (!selected) return;
+    if (
+      !conflictPractice ||
+      !conflictStream ||
+      !conflictPriorityId ||
+      conflictNotes.trim().length < 5
+    ) {
+      setMessage(
+        "Select your Practice, Stream, priority, and enter notes containing at least 5 characters.",
+      );
+      return;
+    }
+    setConflictSubmitting(true);
+    setMessage("");
+    try {
+      const response = await fetch("/api/user/conflict-requests", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bookingId: selected.bookingId,
+          requesterPracticeId: conflictPractice,
+          requesterStreamId: conflictStream,
+          requestedDate: conflictDate,
+          requestedStartTime: conflictStartTime,
+          requestedEndTime: conflictEndTime,
+          priorityId: conflictPriorityId,
+          notes: conflictNotes.trim(),
+        }),
+      });
+      const payload = await response.json();
+      if (!response.ok)
+        throw new Error(payload.detail || "Unable to send conflict request.");
+      setConflictOpen(false);
+      setSelected(null);
+      setMessage(payload.message || "Conflict request sent successfully.");
+    } catch (error) {
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : "Unable to send conflict request.",
+      );
+    } finally {
+      setConflictSubmitting(false);
+    }
+  }
 
   const visibleActionMessage =
     action === "remove" &&
@@ -499,13 +606,22 @@ export function AdminCalendarPage({
       return {
         practice_id: bookingPractice,
         stream_id: bookingStream,
+        ...(isUserViewer && selected?.bookingId
+          ? { exclude_reservation_id: selected.bookingId }
+          : {}),
       };
     }
 
     return {
       booking_type: "ADMIN_TEAM",
     };
-  }, [bookingPractice, bookingStream, bookingType, isUserViewer]);
+  }, [
+    bookingPractice,
+    bookingStream,
+    bookingType,
+    isUserViewer,
+    selected?.bookingId,
+  ]);
 
   const availableBookingStreams = (streams ?? []).filter(
     (item) => item.practice_id === bookingPractice,
@@ -661,6 +777,29 @@ export function AdminCalendarPage({
     }
 
     setAction(nextAction);
+
+    if (isUserViewer && nextAction === "override") {
+      setBookingType("STREAM");
+      setPurpose(selected.purpose || "");
+      setBookingPractice(selected.practice?.practiceId || "");
+      setBookingStream(selected.stream?.streamId || "");
+      setStart(selected.startDate);
+      setEnd(selected.endDate);
+      setStartTime(selected.startTime || "09:00");
+      setEndTime(selected.endTime || "18:00");
+      setFullDay(
+        Boolean(selected.fullDay) ||
+          (selected.startTime === "00:00" && selected.endTime === "23:59"),
+      );
+      setDailySlots([]);
+      setDailySlotsValid(false);
+      setReason("");
+      setAllow(false);
+      setOpenDates(true);
+      setMessage("");
+      setDialog("booking");
+      return;
+    }
 
     setStart(selected.startDate);
 
@@ -1000,7 +1139,10 @@ export function AdminCalendarPage({
           return;
         }
         if (isUserViewer) {
-          url = "/api/user/bookings";
+          url = selected
+            ? `/api/user/bookings/${selected.bookingId}`
+            : "/api/user/bookings";
+          method = selected ? "PUT" : "POST";
           body = {
             practice_id: bookingPractice,
             stream_id: bookingStream,
@@ -1415,7 +1557,7 @@ export function AdminCalendarPage({
                     className={`grid w-full grid-cols-6 gap-3 border-l-4 p-4 text-left ${colors[b.status] || ""}`}
                   >
                     <b>
-                      {b.startDate} → {b.endDate}
+                      {b.startDate} â†’ {b.endDate}
                     </b>
                     <span>
                       {b.createdBy?.fullName ||
@@ -1558,6 +1700,21 @@ export function AdminCalendarPage({
                       </button>
                     ))}
                 </div>
+                {isUserViewer &&
+                  !ownedBookingIds.has(selected.bookingId) &&
+                  selected.status !== "ADMIN_TEAM" &&
+                  !bookingHasEnded(
+                    selected.endDate,
+                    selected.endTime ?? undefined,
+                  ) && (
+                    <button
+                      type="button"
+                      onClick={() => void openConflictRequest()}
+                      className="mt-4 w-full rounded-lg bg-amber-600 px-4 py-3 font-bold text-white hover:bg-amber-700"
+                    >
+                      Request occupied time
+                    </button>
+                  )}
                 {(selected.overrideHistory?.length ?? 0) > 0 && (
                   <div className="mt-5">
                     <b>Override History</b>
@@ -1566,6 +1723,153 @@ export function AdminCalendarPage({
                     </pre>
                   </div>
                 )}
+              </div>
+            </div>
+          )}
+          {conflictOpen && selected && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+              <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-white p-6">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="text-xl font-bold">Request occupied time</h2>
+                    <p className="mt-1 text-sm text-slate-600">
+                      Select a time completely inside the occupied booking.
+                    </p>
+                  </div>
+                  <button type="button" onClick={() => setConflictOpen(false)}>
+                    <X />
+                  </button>
+                </div>
+                <div className="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm">
+                  <b>Occupied booking:</b> {selected.startDate} ·{" "}
+                  {selected.fullDay
+                    ? "00:00 to 23:59"
+                    : `${selected.startTime} to ${selected.endTime}`}
+                  <br />
+                  <b>Booking owner:</b>{" "}
+                  {selected.createdBy?.fullName ||
+                    selected.bookedBy?.fullName ||
+                    "Unknown creator"}
+                  <br />
+                  <b>Team:</b> {selected.practice?.name} /{" "}
+                  {selected.stream?.name}
+                </div>
+                <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                  <label>
+                    <span className="text-sm font-bold">Your Practice</span>
+                    <select
+                      value={conflictPractice}
+                      onChange={(e) => {
+                        setConflictPractice(e.target.value);
+                        setConflictStream("");
+                      }}
+                      className="mt-1 h-11 w-full rounded border px-3"
+                    >
+                      <option value="">Select Practice</option>
+                      {practices.map((item) => (
+                        <option key={item.practice_id} value={item.practice_id}>
+                          {item.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span className="text-sm font-bold">Your Stream</span>
+                    <select
+                      value={conflictStream}
+                      onChange={(e) => setConflictStream(e.target.value)}
+                      className="mt-1 h-11 w-full rounded border px-3"
+                    >
+                      <option value="">Select Stream</option>
+                      {conflictStreams.map((item) => (
+                        <option key={item.fabric_id} value={item.fabric_id}>
+                          {item.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span className="text-sm font-bold">Requested date</span>
+                    <input
+                      type="date"
+                      min={selected.startDate}
+                      max={selected.endDate}
+                      value={conflictDate}
+                      onChange={(e) => setConflictDate(e.target.value)}
+                      className="mt-1 h-11 w-full rounded border px-3"
+                    />
+                  </label>
+                  <label>
+                    <span className="text-sm font-bold">Priority</span>
+                    <select
+                      value={conflictPriorityId}
+                      onChange={(e) => setConflictPriorityId(e.target.value)}
+                      className="mt-1 h-11 w-full rounded border px-3"
+                    >
+                      <option value="">Select Priority</option>
+                      {conflictPriorities.map((item) => (
+                        <option key={item.priorityId} value={item.priorityId}>
+                          {item.name} · score {item.score} · SLA{" "}
+                          {item.responseMinutes} min
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span className="text-sm font-bold">From time</span>
+                    <input
+                      type="time"
+                      min={
+                        selected.fullDay
+                          ? "00:00"
+                          : selected.startTime || "00:00"
+                      }
+                      max={
+                        selected.fullDay ? "23:59" : selected.endTime || "23:59"
+                      }
+                      value={conflictStartTime}
+                      onChange={(e) => setConflictStartTime(e.target.value)}
+                      className="mt-1 h-11 w-full rounded border px-3"
+                    />
+                  </label>
+                  <label>
+                    <span className="text-sm font-bold">To time</span>
+                    <input
+                      type="time"
+                      min={conflictStartTime}
+                      max={
+                        selected.fullDay ? "23:59" : selected.endTime || "23:59"
+                      }
+                      value={conflictEndTime}
+                      onChange={(e) => setConflictEndTime(e.target.value)}
+                      className="mt-1 h-11 w-full rounded border px-3"
+                    />
+                  </label>
+                </div>
+                <label className="mt-4 block">
+                  <span className="text-sm font-bold">Notes</span>
+                  <textarea
+                    rows={4}
+                    maxLength={1000}
+                    value={conflictNotes}
+                    onChange={(e) => setConflictNotes(e.target.value)}
+                    className="mt-1 w-full rounded border p-3"
+                    placeholder="Explain why the occupied time is required"
+                  />
+                </label>
+                {message && (
+                  <div className="mt-3 rounded bg-red-50 p-3 text-red-800">
+                    {message}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  disabled={conflictSubmitting}
+                  onClick={() => void submitConflictRequest()}
+                  className="mt-5 w-full rounded-lg bg-amber-600 py-3 font-bold text-white disabled:bg-slate-400"
+                >
+                  {conflictSubmitting ? "Sending..." : "Send conflict request"}
+                </button>
               </div>
             </div>
           )}
@@ -1580,9 +1884,11 @@ export function AdminCalendarPage({
                 <div className="flex justify-between">
                   <h2 className="text-xl font-bold">
                     {dialog === "booking"
-                      ? bookingType === "ADMIN_TEAM"
-                        ? "Create Admin Team Booking"
-                        : "Create Stream Booking"
+                      ? isUserViewer && selected
+                        ? "Edit Stream Booking"
+                        : bookingType === "ADMIN_TEAM"
+                          ? "Create Admin Team Booking"
+                          : "Create Stream Booking"
                       : action === "override"
                         ? "Edit booking"
                         : action === "remove"
@@ -1987,7 +2293,11 @@ export function AdminCalendarPage({
                           : "cursor-not-allowed " + "bg-blue-300 opacity-70",
                       ].join(" ")}
                     >
-                      {submitting ? "Submitting..." : "Confirm"}
+                      {submitting
+                        ? "Submitting..."
+                        : isUserViewer && selected
+                          ? "Save changes"
+                          : "Confirm"}
                     </button>
                   </>
                 )}

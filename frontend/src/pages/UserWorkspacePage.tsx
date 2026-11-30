@@ -7,7 +7,8 @@ import type { AuthUser } from "../types/auth";
 import type { UserPage } from "../components/layout/UserShell";
 import { AdminCalendarPage } from "./AdminCalendarPage";
 type VM = { templateId: string; displayName: string; vmName: string };
-type Stream = { streamId: string; projectId: string; name: string; vms: VM[] };
+type AssignmentLevel = "PRIMARY" | "SECONDARY" | "TERTIARY";
+type Stream = { streamId: string; projectId: string; name: string; vms: VM[]; assignmentLevel?: AssignmentLevel | null; assignment_level?: AssignmentLevel | null };
 type Practice = { practiceId: string; name: string; streams: Stream[] };
 type Booking = {
   bookingId: string;
@@ -200,6 +201,23 @@ export function UserWorkspacePage({
         <h1 className="text-2xl font-bold">Profile</h1>
         <p className="mt-3">{user.fullName}</p>
         <p className="text-slate-600">{user.email}</p>
+        <div className="mt-5 space-y-3">
+          <h2 className="text-lg font-bold">My Practice and Stream assignments</h2>
+          {options.practices.length === 0 ? (
+            <p className="rounded border bg-slate-50 p-4 text-slate-600">No Practice and Stream assignment is currently configured.</p>
+          ) : options.practices.map((practice) => (
+            <div key={practice.practiceId} className="rounded-lg border p-4">
+              <b>{practice.name}</b>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {practice.streams.map((stream) => {
+                  const level = stream.assignmentLevel ?? stream.assignment_level ?? null;
+                  const label = level ? `${level.charAt(0)}${level.slice(1).toLowerCase()} member` : "Default User";
+                  return <span key={stream.streamId} className="rounded-full bg-blue-50 px-3 py-1 text-sm font-semibold text-blue-800">{stream.name} · {label}</span>;
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
         <button
           onClick={onChangePassword}
           className="mt-5 rounded bg-blue-700 px-5 py-3 font-bold text-white"
@@ -271,7 +289,11 @@ export function UserWorkspacePage({
                   {p.streams
                     .map(
                       (s) =>
-                        `${s.name} (${s.vms.length} VM${s.vms.length === 1 ? "" : "s"})`,
+                        `${s.name} · ${
+                          (s.assignmentLevel ?? s.assignment_level)
+                            ? `${(s.assignmentLevel ?? s.assignment_level)!.charAt(0)}${(s.assignmentLevel ?? s.assignment_level)!.slice(1).toLowerCase()} member`
+                            : "Default User"
+                        } (${s.vms.length} VM${s.vms.length === 1 ? "" : "s"})`,
                     )
                     .join(", ") || "No active Streams"}
                 </p>
@@ -291,10 +313,10 @@ export function UserWorkspacePage({
                 <div>
                   <b>{b.stream.name}</b>
                   <p className="text-sm text-slate-600">
-                    {b.practice.name} · {b.vms.map((v) => v.vmName).join(", ")}
+                    {b.practice.name} Â· {b.vms.map((v) => v.vmName).join(", ")}
                   </p>
                   <p className="mt-1 text-sm">
-                    {b.startDate} to {b.endDate} ·{" "}
+                    {b.startDate} to {b.endDate} Â·{" "}
                     {b.fullDay ? "Full day" : `${b.startTime} to ${b.endTime}`}
                   </p>
                 </div>

@@ -13,6 +13,8 @@ import { ApprovedVmsPage } from "./pages/ApprovedVmsPage";
 import { AdminStreamsPage } from "./pages/AdminStreamsPage";
 import { AdminCalendarPage } from "./pages/AdminCalendarPage";
 import { CalendarConfigurationPage } from "./pages/CalendarConfigurationPage";
+import { ConflictRequestsPage } from "./pages/ConflictRequestsPage";
+import { TeamHierarchyPage } from "./pages/TeamHierarchyPage";
 import { AdminReadOnlyPage } from "./pages/AdminReadOnlyPage";
 
 import { AdminManagementWorkspace } from "./pages/AdminManagementWorkspace";
@@ -382,6 +384,8 @@ function App() {
           <AdminCalendarPage />
         ) : activeAdminPage === "calendar-configuration" ? (
           <CalendarConfigurationPage />
+        ) : activeAdminPage === "conflicts" ? (
+          <ConflictRequestsPage user={user} admin />
         ) : activeAdminPage === "logs" ? (
           <AdminReadOnlyPage kind="logs" />
         ) : activeAdminPage === "vm-inventory" ? (
@@ -431,12 +435,18 @@ function App() {
         onNavigate={setActiveUserPage}
         onLogout={logout}
       >
-        <UserWorkspacePage
-          user={user}
-          page={activeUserPage}
-          onNavigate={setActiveUserPage}
-          onChangePassword={() => setChangingPassword(true)}
-        />
+        {activeUserPage === "conflicts" ? (
+          <ConflictRequestsPage user={user} />
+        ) : activeUserPage === "team" ? (
+          <TeamHierarchyPage />
+        ) : (
+          <UserWorkspacePage
+            user={user}
+            page={activeUserPage}
+            onNavigate={setActiveUserPage}
+            onChangePassword={() => setChangingPassword(true)}
+          />
+        )}
       </UserShell>
     );
   }

@@ -1,11 +1,22 @@
 import { Schema, model } from "mongoose";
 
+export const ASSIGNMENT_LEVELS = ["PRIMARY", "SECONDARY", "TERTIARY"] as const;
+
 const assignmentSchema = new Schema(
   {
     assignmentId: { type: String, required: true, unique: true, index: true },
     userId: { type: String, required: true },
     practiceIds: { type: [String], default: [] },
     streamIds: { type: [String], default: [] },
+    assignments: {
+      type: [{
+        practiceId: { type: String, required: true },
+        streamId: { type: String, required: true },
+        assignmentLevel: { type: String, enum: ASSIGNMENT_LEVELS, default: null },
+        _id: false,
+      }],
+      default: [],
+    },
     updatedBy: { type: String, required: true },
   },
   { timestamps: true, collection: "userAssignments" },

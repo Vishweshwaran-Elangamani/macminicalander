@@ -288,6 +288,16 @@ async function optionPayload(response: Response) {
 
       status: stream.status,
 
+      assignmentLevel:
+        assignment?.assignments?.find(
+          (item: any) => item.streamId === stream.streamId,
+        )?.assignmentLevel ?? null,
+
+      assignment_level:
+        assignment?.assignments?.find(
+          (item: any) => item.streamId === stream.streamId,
+        )?.assignmentLevel ?? null,
+
       vms: streamVms,
 
       approvedVms: streamVms,
@@ -1378,6 +1388,11 @@ userWorkspaceRouter.post("/range-time-availability", async (req, res, next) => {
 
     const fullDay = fullDayValue === true || fullDayValue === "true";
 
+    const excludeReservationId = readText(
+      "excludeReservationId",
+      "exclude_reservation_id",
+    );
+
     if (!practiceId || !streamId || !startDate || !endDate) {
       res.status(422).json({
         detail: "Practice, Stream, and date range are required.",
@@ -1433,6 +1448,10 @@ userWorkspaceRouter.post("/range-time-availability", async (req, res, next) => {
         $gte: startDate,
       },
     };
+
+    if (excludeReservationId) {
+      query.reservationId = { $ne: excludeReservationId };
+    }
 
     const possibleConflicts = await ReservationModel.find(query)
       .sort({

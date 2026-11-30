@@ -1,3 +1,4 @@
+import { ConflictPriorityManager } from "../components/admin/ConflictPriorityManager";
 import {
   CalendarPurposeManager,
 } from '../components/admin/CalendarPurposeManager'
@@ -571,7 +572,8 @@ export function CalendarConfigurationPage() {
               </p>
 
               <CalendarPurposeManager />
-            </>
+              {activePageTab === "records" && <ConflictPriorityManager />}
+    </>
           )}
         </section>
       )}
