@@ -1,3 +1,4 @@
+/* eslint-disable react-hooks/set-state-in-effect */
 import { useCallback, useEffect, useState } from "react";
 import { ShieldCheck, Users } from "lucide-react";
 
@@ -37,10 +38,14 @@ function personCard(label: string, person: Person | null, color: string) {
       {person ? (
         <>
           <p className="mt-2 font-bold text-slate-950">{person.fullName}</p>
-          <p className="mt-1 break-all text-sm text-slate-600">{person.email}</p>
+          <p className="mt-1 break-all text-sm text-slate-600">
+            {person.email}
+          </p>
         </>
       ) : (
-        <p className="mt-2 text-sm font-semibold text-slate-600">Not assigned</p>
+        <p className="mt-2 text-sm font-semibold text-slate-600">
+          Not assigned
+        </p>
       )}
     </div>
   );
@@ -78,7 +83,9 @@ export function TeamHierarchyPage() {
           <Users className="h-6 w-6" />
         </div>
         <div>
-          <h1 className="text-3xl font-bold text-slate-950">My Team Hierarchy</h1>
+          <h1 className="text-3xl font-bold text-slate-950">
+            My Team Hierarchy
+          </h1>
           <p className="mt-1 text-slate-600">
             View the Primary, Secondary and Tertiary contacts for every Practice
             and Stream assigned to you.
@@ -123,9 +130,21 @@ export function TeamHierarchyPage() {
             </div>
 
             <div className="mt-5 grid gap-3 md:grid-cols-3">
-              {personCard("Primary", team.primary, "border-emerald-200 bg-emerald-50")}
-              {personCard("Secondary", team.secondary, "border-blue-200 bg-blue-50")}
-              {personCard("Tertiary", team.tertiary, "border-violet-200 bg-violet-50")}
+              {personCard(
+                "Primary",
+                team.primary,
+                "border-emerald-200 bg-emerald-50",
+              )}
+              {personCard(
+                "Secondary",
+                team.secondary,
+                "border-blue-200 bg-blue-50",
+              )}
+              {personCard(
+                "Tertiary",
+                team.tertiary,
+                "border-violet-200 bg-violet-50",
+              )}
             </div>
 
             <div className="mt-5 rounded-xl border border-slate-200">

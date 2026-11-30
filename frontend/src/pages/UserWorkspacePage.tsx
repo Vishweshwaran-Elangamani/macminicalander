@@ -1,3 +1,4 @@
+/* eslint-disable react-hooks/preserve-manual-memoization */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable no-useless-assignment */
 /* eslint-disable react-hooks/set-state-in-effect */
@@ -8,7 +9,14 @@ import type { UserPage } from "../components/layout/UserShell";
 import { AdminCalendarPage } from "./AdminCalendarPage";
 type VM = { templateId: string; displayName: string; vmName: string };
 type AssignmentLevel = "PRIMARY" | "SECONDARY" | "TERTIARY";
-type Stream = { streamId: string; projectId: string; name: string; vms: VM[]; assignmentLevel?: AssignmentLevel | null; assignment_level?: AssignmentLevel | null };
+type Stream = {
+  streamId: string;
+  projectId: string;
+  name: string;
+  vms: VM[];
+  assignmentLevel?: AssignmentLevel | null;
+  assignment_level?: AssignmentLevel | null;
+};
 type Practice = { practiceId: string; name: string; streams: Stream[] };
 type Booking = {
   bookingId: string;
@@ -102,7 +110,7 @@ export function UserWorkspacePage({
         e instanceof Error ? e.message : "Unable to load User workspace.",
       );
     }
-  }, [month, page, year]);
+  }, [month, year]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -202,21 +210,37 @@ export function UserWorkspacePage({
         <p className="mt-3">{user.fullName}</p>
         <p className="text-slate-600">{user.email}</p>
         <div className="mt-5 space-y-3">
-          <h2 className="text-lg font-bold">My Practice and Stream assignments</h2>
+          <h2 className="text-lg font-bold">
+            My Practice and Stream assignments
+          </h2>
           {options.practices.length === 0 ? (
-            <p className="rounded border bg-slate-50 p-4 text-slate-600">No Practice and Stream assignment is currently configured.</p>
-          ) : options.practices.map((practice) => (
-            <div key={practice.practiceId} className="rounded-lg border p-4">
-              <b>{practice.name}</b>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {practice.streams.map((stream) => {
-                  const level = stream.assignmentLevel ?? stream.assignment_level ?? null;
-                  const label = level ? `${level.charAt(0)}${level.slice(1).toLowerCase()} member` : "Default User";
-                  return <span key={stream.streamId} className="rounded-full bg-blue-50 px-3 py-1 text-sm font-semibold text-blue-800">{stream.name} · {label}</span>;
-                })}
+            <p className="rounded border bg-slate-50 p-4 text-slate-600">
+              No Practice and Stream assignment is currently configured.
+            </p>
+          ) : (
+            options.practices.map((practice) => (
+              <div key={practice.practiceId} className="rounded-lg border p-4">
+                <b>{practice.name}</b>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {practice.streams.map((stream) => {
+                    const level =
+                      stream.assignmentLevel ?? stream.assignment_level ?? null;
+                    const label = level
+                      ? `${level.charAt(0)}${level.slice(1).toLowerCase()} member`
+                      : "Default User";
+                    return (
+                      <span
+                        key={stream.streamId}
+                        className="rounded-full bg-blue-50 px-3 py-1 text-sm font-semibold text-blue-800"
+                      >
+                        {stream.name} · {label}
+                      </span>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          ))}
+            ))
+          )}
         </div>
         <button
           onClick={onChangePassword}
