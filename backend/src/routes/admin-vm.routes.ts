@@ -166,20 +166,16 @@ adminVmRouter.post("/fabrics", async (request, response, next) => {
     });
     const dto = streamDto(item);
     await audit(response, "STREAM_CREATED", "STREAM", item.streamId, dto);
-    response
-      .status(201)
-      .json({
-        message: "Fabric created successfully.",
-        fabric: dto,
-        stream: dto,
-      });
+    response.status(201).json({
+      message: "Fabric created successfully.",
+      fabric: dto,
+      stream: dto,
+    });
   } catch (error: any) {
     if (error?.code === 11000) {
-      response
-        .status(409)
-        .json({
-          detail: "A Stream with this name already exists in the Practice.",
-        });
+      response.status(409).json({
+        detail: "A Stream with this name already exists in the Practice.",
+      });
       return;
     }
     next(error);
@@ -247,12 +243,10 @@ adminVmRouter.post("/approved-vms", async (request, response, next) => {
       body.expectedVmName ?? body.expected_vm_name ?? displayName;
     const terraformFolder = body.terraformFolder ?? body.terraform_folder ?? "";
     if (!displayName || !expectedVmName || !terraformFolder) {
-      response
-        .status(422)
-        .json({
-          detail:
-            "Display name, expected VM name, and Terraform folder are required.",
-        });
+      response.status(422).json({
+        detail:
+          "Display name, expected VM name, and Terraform folder are required.",
+      });
       return;
     }
     const item = await TemplateModel.create({
@@ -276,14 +270,12 @@ adminVmRouter.post("/approved-vms", async (request, response, next) => {
       item.templateId,
       dto,
     );
-    response
-      .status(201)
-      .json({
-        message: "Approved VM created successfully.",
-        approvedVm: dto,
-        approved_vm: dto,
-        template: dto,
-      });
+    response.status(201).json({
+      message: "Approved VM created successfully.",
+      approvedVm: dto,
+      approved_vm: dto,
+      template: dto,
+    });
   } catch (error: any) {
     if (error?.code === 11000) {
       response
