@@ -47,8 +47,8 @@ export function SuperadminSetup({
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
-            full_name: fullName,
-            email,
+            full_name: fullName.trim(),
+            email: email.trim(),
             password,
             confirm_password: confirmPassword,
           }),

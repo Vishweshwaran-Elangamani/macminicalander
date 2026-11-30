@@ -8,26 +8,61 @@ import { UserModel } from
 
 export const setupRouter = Router();
 
-const completeSetupSchema = z.object({
-  fullName: z
-    .string()
-    .trim()
-    .min(2)
-    .max(100),
+const completeSetupSchema = z
+  .object({
+    fullName: z
+      .string()
+      .trim()
+      .min(2)
+      .max(100)
+      .optional(),
 
-  email: z
-    .string()
-    .trim()
-    .email()
-    .transform(value =>
-      value.toLowerCase(),
-    ),
+    full_name: z
+      .string()
+      .trim()
+      .min(2)
+      .max(100)
+      .optional(),
 
-  password: z
-    .string()
-    .min(8)
-    .max(128),
-});
+    email: z
+      .string()
+      .trim()
+      .email()
+      .transform((value) =>
+        value.toLowerCase(),
+      ),
+
+    password: z
+      .string()
+      .min(8)
+      .max(128),
+
+    confirm_password: z
+      .string()
+      .optional(),
+  })
+  .refine(
+    (value) =>
+      Boolean(
+        value.fullName ??
+        value.full_name,
+      ),
+    {
+      message:
+        "Full name is required.",
+      path: ["fullName"],
+    },
+  )
+  .transform((value) => ({
+    ...value,
+
+    fullName:
+      (
+        value.fullName ??
+        value.full_name ??
+        ""
+      ).trim(),
+  }));
 
 setupRouter.get(
   "/status",
