@@ -52,6 +52,14 @@ type ApprovedVm = {
 type FolderRoot = {
   name: string;
   path: string;
+  terraformFiles?: string[];
+  detectedVmNames?: DetectedVmName[];
+  unresolvedVmNames?: Array<{
+    resourceType: string;
+    resourceName: string;
+    sourceFile: string;
+    expression: string | null;
+  }>;
 };
 
 type BrowserEntry = {
@@ -411,20 +419,51 @@ export function ApprovedVmsPage() {
 
   async function selectCurrentFolder() {
     if (!browserData) {
+      setError("Open a Terraform folder before selecting it.");
       return;
     }
 
-    if (!browserData.selectable) {
+    const files = browserData.terraformFiles || [];
+
+    if (files.length === 0) {
       setError(
-        browserData.containsTerraformConfiguration
-          ? "Terraform files were found, but an exact VM name could not be detected."
-          : "The current folder does not contain a valid Terraform configuration.",
+        "The current folder does not directly contain a Terraform .tf file.",
       );
-
       return;
     }
 
-    applySelectedFolder(browserData);
+    const detectedNames = browserData.detectedVmNames || [];
+
+    setSelectedFolder(browserData.currentPath);
+
+    setStateFile(browserData.terraformStatePath || "");
+
+    setTerraformFiles(files);
+    setDetectedVmNames(detectedNames);
+
+    if (detectedNames.length === 1) {
+      setExactVmName(detectedNames[0].name);
+    } else {
+      setExactVmName("");
+    }
+
+    setFolderValidated(true);
+    setBrowserOpen(false);
+    setError("");
+
+    if (detectedNames.length === 1) {
+      setSuccess(
+        `Terraform folder selected. VM name detected: ${detectedNames[0].name}`,
+      );
+    } else if (detectedNames.length > 1) {
+      setSuccess(
+        "Terraform folder selected. Multiple VM names were detected; confirm the required VM name.",
+      );
+    } else {
+      setSuccess(
+        "Terraform folder selected. Confirm the exact VM name before registration.",
+      );
+    }
   }
 
   async function registerVm(event: React.FormEvent<HTMLFormElement>) {
@@ -1238,6 +1277,44 @@ export function ApprovedVmsPage() {
                                 {root.name}
                               </p>
 
+                              {Boolean(root.terraformFiles?.length) && (
+                                <div className="mt-3">
+                                  <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                                    Terraform files
+                                  </p>
+
+                                  <div className="mt-2 flex flex-wrap gap-2">
+                                    {root.terraformFiles?.map((fileName) => (
+                                      <span
+                                        key={fileName}
+                                        className="rounded-md bg-blue-50 px-2 py-1 font-mono text-xs font-semibold text-blue-800"
+                                      >
+                                        {fileName}
+                                      </span>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+
+                              {Boolean(root.detectedVmNames?.length) && (
+                                <div className="mt-3 rounded-md bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+                                  <span className="font-bold">
+                                    Detected VM:
+                                  </span>{" "}
+                                  {root.detectedVmNames
+                                    ?.map((item) => item.name)
+                                    .join(", ")}
+                                </div>
+                              )}
+
+                              {!root.detectedVmNames?.length &&
+                                Boolean(root.unresolvedVmNames?.length) && (
+                                  <div className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                                    VM name uses a Terraform expression and
+                                    requires confirmation.
+                                  </div>
+                                )}
+
                               <p className="mt-1 truncate text-xs text-slate-500">
                                 {root.path}
                               </p>
@@ -1367,7 +1444,7 @@ export function ApprovedVmsPage() {
 
                     <button
                       type="button"
-                      disabled={!browserData || !browserData.selectable}
+                      disabled={!browserData || browserLoading}
                       onClick={selectCurrentFolder}
                       className="h-10 rounded-lg bg-blue-700 px-5 font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
                     >
