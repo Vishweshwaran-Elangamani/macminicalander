@@ -162,6 +162,24 @@ async function loadFilters() {
   };
 }
 
+function sharedCalendarDateKey(value: Date) {
+  return [
+    value.getFullYear(),
+    String(value.getMonth() + 1).padStart(2, "0"),
+    String(value.getDate()).padStart(2, "0"),
+  ].join("-");
+}
+
+function sharedCalendarDisplayRange(yearText: string, monthText: string) {
+  const year = Number(yearText);
+  const month = Number(monthText);
+  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) return null;
+  return {
+    start: sharedCalendarDateKey(new Date(year, month - 1, 1)),
+    end: sharedCalendarDateKey(new Date(year, month, 7)),
+  };
+}
+
 sharedCalendarRouter.get("/full-calendar", async (request, response, next) => {
   try {
     const year =
@@ -172,7 +190,7 @@ sharedCalendarRouter.get("/full-calendar", async (request, response, next) => {
         ? request.query.month.padStart(2, "0")
         : "";
 
-    const prefix = year && month ? `${year}-${month}` : "";
+    const displayRange = sharedCalendarDisplayRange(year, month);
 
     const filter: Record<string, unknown> = {
       status: {
@@ -180,19 +198,9 @@ sharedCalendarRouter.get("/full-calendar", async (request, response, next) => {
       },
     };
 
-    if (prefix) {
-      filter.$or = [
-        {
-          startDate: {
-            $regex: `^${prefix}`,
-          },
-        },
-        {
-          endDate: {
-            $regex: `^${prefix}`,
-          },
-        },
-      ];
+    if (displayRange) {
+      filter.startDate = { $lte: displayRange.end };
+      filter.endDate = { $gte: displayRange.start };
     }
 
     const reservations = await ReservationModel.find(filter)

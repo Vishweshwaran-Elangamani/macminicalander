@@ -325,27 +325,42 @@ adminUiCompatRouter.get("/full-calendar", async (request, response, next) => {
         ? request.query.month.padStart(2, "0")
         : "";
 
-    const prefix = year && month ? `${year}-${month}` : "";
+    const selectedYear = Number(year);
+    const selectedMonth = Number(month);
+    const displayStart =
+      Number.isInteger(selectedYear) && Number.isInteger(selectedMonth)
+        ? [
+            selectedYear,
+            String(selectedMonth).padStart(2, "0"),
+            "01",
+          ].join("-")
+        : "";
+    const nextMonthDaySeven = displayStart
+      ? new Date(selectedYear, selectedMonth, 7)
+      : null;
+    const displayEnd = nextMonthDaySeven
+      ? [
+          nextMonthDaySeven.getFullYear(),
+          String(nextMonthDaySeven.getMonth() + 1).padStart(2, "0"),
+          String(nextMonthDaySeven.getDate()).padStart(2, "0"),
+        ].join("-")
+      : "";
 
     const filter: Record<string, unknown> = {
       status: {
-        $in: ["CONFIRMED", "ADMIN_TEAM", "ADMIN_BOOKING"],
+        $in: [
+          "CONFIRMED",
+          "ADMIN_TEAM",
+          "ADMIN_BOOKING",
+          "OVERRIDDEN",
+          "REMOVED_BLOCKED",
+        ],
       },
     };
 
-    if (prefix) {
-      filter.$or = [
-        {
-          startDate: {
-            $regex: `^${prefix}`,
-          },
-        },
-        {
-          endDate: {
-            $regex: `^${prefix}`,
-          },
-        },
-      ];
+    if (displayStart && displayEnd) {
+      filter.startDate = { $lte: displayEnd };
+      filter.endDate = { $gte: displayStart };
     }
 
     const reservations = await ReservationModel.find(filter)

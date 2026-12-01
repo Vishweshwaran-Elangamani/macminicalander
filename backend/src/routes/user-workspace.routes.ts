@@ -32,6 +32,30 @@ type CurrentUser = {
 const current = (res: Response) => res.locals.currentUser as CurrentUser;
 const routeParam = (v: string | string[] | undefined) =>
   Array.isArray(v) ? (v[0] ?? "") : (v ?? "");
+
+function calendarDateKey(value: Date) {
+  return [
+    value.getFullYear(),
+    String(value.getMonth() + 1).padStart(2, "0"),
+    String(value.getDate()).padStart(2, "0"),
+  ].join("-");
+}
+
+function maximumUserBookingDate(reference = new Date()) {
+  return calendarDateKey(
+    new Date(reference.getFullYear(), reference.getMonth() + 1, 7),
+  );
+}
+
+function userCalendarDisplayRange(yearText: string, monthText: string) {
+  const year = Number(yearText);
+  const month = Number(monthText);
+  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) return null;
+  return {
+    start: calendarDateKey(new Date(year, month - 1, 1)),
+    end: calendarDateKey(new Date(year, month, 7)),
+  };
+}
 const dateText = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const timeText = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const bookingSchema = z.object({
@@ -526,7 +550,7 @@ userWorkspaceRouter.get("/calendar", async (req, res, next) => {
         ? req.query.month.padStart(2, "0")
         : "";
 
-    const prefix = year && month ? `${year}-${month}` : "";
+    const displayRange = userCalendarDisplayRange(year, month);
 
     const query: any = {
       status: {
@@ -540,19 +564,9 @@ userWorkspaceRouter.get("/calendar", async (req, res, next) => {
       },
     };
 
-    if (prefix) {
-      query.$or = [
-        {
-          startDate: {
-            $regex: `^${prefix}`,
-          },
-        },
-        {
-          endDate: {
-            $regex: `^${prefix}`,
-          },
-        },
-      ];
+    if (displayRange) {
+      query.startDate = { $lte: displayRange.end };
+      query.endDate = { $gte: displayRange.start };
     }
 
     const reservations = await ReservationModel.find(query)
@@ -806,6 +820,14 @@ userWorkspaceRouter.post("/bookings", async (req, res, next) => {
     ) {
       res.status(422).json({
         detail: "A valid Start Date and End Date are required.",
+      });
+      return;
+    }
+
+    const maximumDate = maximumUserBookingDate();
+    if (commonStartDate > maximumDate || commonEndDate > maximumDate) {
+      res.status(422).json({
+        detail: `Bookings are allowed only through ${maximumDate}, the seventh day of next month.`,
       });
       return;
     }
@@ -1104,6 +1126,13 @@ userWorkspaceRouter.put("/bookings/:id", async (req, res, next) => {
     const endTime = fullDay
       ? "23:59"
       : (body.endTime ?? body.end_time ?? item.endTime);
+    const maximumDate = maximumUserBookingDate();
+    if (startDate > maximumDate || endDate > maximumDate) {
+      res.status(422).json({
+        detail: `Bookings are allowed only through ${maximumDate}, the seventh day of next month.`,
+      });
+      return;
+    }
     if (!(await ensureAssigned(user.userId, streamId))) {
       res.status(403).json({ detail: "You can book only an assigned Stream." });
       return;

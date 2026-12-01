@@ -507,26 +507,49 @@ export function AdminCalendarPage({
       if (stream) query.set("stream_id", stream);
       if (status) query.set("status", status);
       if (email) query.set("user_email", email);
+      /*
+       * The Admin calendar renders next month's days 1-7 in the current
+       * month grid. Load both the displayed month and the following month,
+       * then merge the responses so booking cards also appear in those cells.
+       */
+      const nextMonthDate = new Date(year, month, 1);
+      const nextMonthQuery = new URLSearchParams({
+        year: String(nextMonthDate.getFullYear()),
+        month: String(nextMonthDate.getMonth() + 1),
+      });
+      if (practice) nextMonthQuery.set("practice_id", practice);
+      if (stream) nextMonthQuery.set("stream_id", stream);
+      if (status) nextMonthQuery.set("status", status);
+      if (email) nextMonthQuery.set("user_email", email);
+
       const [
         calendarResponse,
+        nextMonthCalendarResponse,
         filterResponse,
         purposeResponse,
         practiceResponse,
         streamResponse,
       ] = await Promise.all([
         fetch(`/api/admin/full-calendar?${query}`, { credentials: "include" }),
+        fetch(`/api/admin/full-calendar?${nextMonthQuery}`, {
+          credentials: "include",
+        }),
         fetch("/api/admin/full-calendar/filters", { credentials: "include" }),
         fetch("/api/admin/calendar-purposes", { credentials: "include" }),
         fetch("/api/admin/practices", { credentials: "include" }),
         fetch("/api/admin/streams", { credentials: "include" }),
       ]);
       const calendarData = await j<CalendarApiResponse>(calendarResponse);
+      const nextMonthCalendarData = await j<CalendarApiResponse>(
+        nextMonthCalendarResponse,
+      );
       const filterData = await j<CalendarFilterResponse>(filterResponse);
       const purposeData = await j<PurposeApiResponse>(purposeResponse);
       const practiceData = await j<CalendarFilterResponse>(practiceResponse);
       const streamData = await j<CalendarFilterResponse>(streamResponse);
       if (
         !calendarResponse.ok ||
+        !nextMonthCalendarResponse.ok ||
         !filterResponse.ok ||
         !purposeResponse.ok ||
         !practiceResponse.ok ||
@@ -548,7 +571,27 @@ export function AdminCalendarPage({
           ),
         );
       }
-      setBookings(calendarData.bookings ?? []);
+      const mergedBookings = new Map<string, B>();
+      for (const booking of [
+        ...(calendarData.bookings ?? []),
+        ...(nextMonthCalendarData.bookings ?? []),
+      ]) {
+        /*
+         * reservationId/bookingId is stable across both month responses.
+         * The fallback key prevents duplicate cards if a booking spans months.
+         */
+        const key =
+          booking.bookingId ||
+          [
+            booking.createdBy?.email ?? booking.bookedBy?.email ?? "unknown",
+            booking.startDate,
+            booking.endDate,
+            booking.startTime ?? "",
+            booking.endTime ?? "",
+          ].join(":");
+        mergedBookings.set(key, booking);
+      }
+      setBookings([...mergedBookings.values()]);
       const practiceMap = new Map<string, P>();
       for (const item of [
         ...(practiceData.practices || []),
@@ -1557,7 +1600,7 @@ export function AdminCalendarPage({
                     className={`grid w-full grid-cols-6 gap-3 border-l-4 p-4 text-left ${colors[b.status] || ""}`}
                   >
                     <b>
-                      {b.startDate} â†’ {b.endDate}
+                      {b.startDate} Ã¢â€ â€™ {b.endDate}
                     </b>
                     <span>
                       {b.createdBy?.fullName ||
@@ -1741,7 +1784,7 @@ export function AdminCalendarPage({
                   </button>
                 </div>
                 <div className="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm">
-                  <b>Occupied booking:</b> {selected.startDate} ·{" "}
+                  <b>Occupied booking:</b> {selected.startDate} Â·{" "}
                   {selected.fullDay
                     ? "00:00 to 23:59"
                     : `${selected.startTime} to ${selected.endTime}`}
@@ -1809,7 +1852,7 @@ export function AdminCalendarPage({
                       <option value="">Select Priority</option>
                       {conflictPriorities.map((item) => (
                         <option key={item.priorityId} value={item.priorityId}>
-                          {item.name} · score {item.score} · SLA{" "}
+                          {item.name} Â· score {item.score} Â· SLA{" "}
                           {item.responseMinutes} min
                         </option>
                       ))}
