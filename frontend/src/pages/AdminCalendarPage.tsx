@@ -1755,7 +1755,7 @@ export function AdminCalendarPage({
                     className={`grid w-full grid-cols-6 gap-3 border-l-4 p-4 text-left ${colors[b.status] || ""}`}
                   >
                     <b>
-                      {b.startDate} Ã¢â€ â€™ {b.endDate}
+                      {b.startDate} → {b.endDate}
                     </b>
                     <span>
                       {b.createdBy?.fullName ||
