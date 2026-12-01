@@ -78,6 +78,14 @@ const purposeSchema = new Schema(
     purposeId: { type: String, required: true, unique: true, index: true },
     name: { type: String, required: true, trim: true },
     description: { type: String, default: null },
+
+    audience: {
+      type: String,
+      enum: ["USER", "ADMIN"],
+      default: "USER",
+      required: true,
+      index: true,
+    },
     status: {
       type: String,
       enum: ["ACTIVE", "DISABLED", "DELETED"],

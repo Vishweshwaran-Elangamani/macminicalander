@@ -16,6 +16,7 @@ import {
   UserAssignmentModel,
   ReservationModel,
 } from "../models/user-workspace.models.js";
+import { CalendarConfigurationModel } from "../models/calendar-configuration.model.js";
 import { writeAuditLog } from "../services/audit.service.js";
 
 export const userWorkspaceRouter = Router();
@@ -219,6 +220,252 @@ async function hasConflict(
   });
 }
 
+async function calendarConfiguration() {
+  return CalendarConfigurationModel.findOneAndUpdate(
+    {
+      configurationId: "PRIMARY",
+    },
+    {
+      $setOnInsert: {
+        configurationId: "PRIMARY",
+      },
+    },
+    {
+      upsert: true,
+      new: true,
+      setDefaultsOnInsert: true,
+    },
+  ).lean();
+}
+
+function datesBetween(startDate: string, endDate: string): string[] {
+  const values: string[] = [];
+
+  const cursor = new Date(`${startDate}T00:00:00.000Z`);
+
+  const finalDate = new Date(`${endDate}T00:00:00.000Z`);
+
+  while (cursor <= finalDate) {
+    values.push(cursor.toISOString().slice(0, 10));
+
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+
+  return values;
+}
+
+function nextMonthDate(monthKey: string): string {
+  const [yearText, monthText] = monthKey.split("-");
+
+  const year = Number(yearText);
+  const month = Number(monthText);
+
+  if (month === 12) {
+    return `${year + 1}-01-01`;
+  }
+
+  return `${year}-` + String(month + 1).padStart(2, "0") + "-01";
+}
+
+async function enforceMonthlyUserBookingLimit(
+  userId: string,
+  requestedDates: string[],
+  excludedReservationId?: string,
+) {
+  const configuration = await calendarConfiguration();
+
+  const maximumBookingDays = Number(configuration?.maximumBookingDays ?? 7);
+
+  const uniqueDates = Array.from(new Set(requestedDates)).sort();
+
+  const months = Array.from(
+    new Set(uniqueDates.map((date) => date.slice(0, 7))),
+  );
+
+  for (const month of months) {
+    const query: Record<string, unknown> = {
+      bookedByUserId: userId,
+
+      status: {
+        $in: ["CONFIRMED", "OVERRIDDEN"],
+      },
+
+      startDate: {
+        $lt: nextMonthDate(month),
+      },
+
+      endDate: {
+        $gte: `${month}-01`,
+      },
+    };
+
+    if (excludedReservationId) {
+      query.reservationId = {
+        $ne: excludedReservationId,
+      };
+    }
+
+    const existing = await ReservationModel.find(query, {
+      startDate: 1,
+      endDate: 1,
+    }).lean();
+
+    const usedDates = new Set<string>();
+
+    for (const reservation of existing) {
+      for (const date of datesBetween(
+        reservation.startDate,
+        reservation.endDate,
+      )) {
+        if (date.slice(0, 7) === month) {
+          usedDates.add(date);
+        }
+      }
+    }
+
+    const newDates = uniqueDates.filter(
+      (date) => date.slice(0, 7) === month && !usedDates.has(date),
+    );
+
+    if (usedDates.size + newDates.length > maximumBookingDays) {
+      return {
+        allowed: false as const,
+        month,
+        maximumBookingDays,
+        usedBookingDays: usedDates.size,
+        requestedNewDays: newDates.length,
+      };
+    }
+  }
+
+  return {
+    allowed: true as const,
+  };
+}
+
+async function activeCalendarConfiguration() {
+  return CalendarConfigurationModel.findOneAndUpdate(
+    {
+      configurationId: "PRIMARY",
+    },
+    {
+      $setOnInsert: {
+        configurationId: "PRIMARY",
+      },
+    },
+    {
+      upsert: true,
+      new: true,
+      setDefaultsOnInsert: true,
+    },
+  ).lean();
+}
+
+function uniqueDatesBetween(startDate: string, endDate: string): string[] {
+  const values: string[] = [];
+
+  const cursor = new Date(`${startDate}T00:00:00.000Z`);
+
+  const finalDate = new Date(`${endDate}T00:00:00.000Z`);
+
+  while (cursor <= finalDate) {
+    values.push(cursor.toISOString().slice(0, 10));
+
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+
+  return values;
+}
+
+function firstDateOfNextMonth(monthKey: string): string {
+  const [yearText, monthText] = monthKey.split("-");
+
+  const year = Number(yearText);
+  const month = Number(monthText);
+
+  if (month === 12) {
+    return `${year + 1}-01-01`;
+  }
+
+  return `${year}-` + String(month + 1).padStart(2, "0") + "-01";
+}
+
+async function enforceMonthlyUserLimit(
+  userId: string,
+  requestedDates: string[],
+  excludedReservationId?: string,
+) {
+  const configuration = await activeCalendarConfiguration();
+
+  const maximumBookingDays = Number(configuration?.maximumBookingDays ?? 7);
+
+  const uniqueRequestedDates = Array.from(new Set(requestedDates)).sort();
+
+  const months = Array.from(
+    new Set(uniqueRequestedDates.map((date) => date.slice(0, 7))),
+  );
+
+  for (const month of months) {
+    const query: Record<string, unknown> = {
+      bookedByUserId: userId,
+
+      status: {
+        $in: ["CONFIRMED", "OVERRIDDEN"],
+      },
+
+      startDate: {
+        $lt: firstDateOfNextMonth(month),
+      },
+
+      endDate: {
+        $gte: `${month}-01`,
+      },
+    };
+
+    if (excludedReservationId) {
+      query.reservationId = {
+        $ne: excludedReservationId,
+      };
+    }
+
+    const existing = await ReservationModel.find(query, {
+      startDate: 1,
+      endDate: 1,
+    }).lean();
+
+    const usedDates = new Set<string>();
+
+    for (const reservation of existing) {
+      for (const date of uniqueDatesBetween(
+        reservation.startDate,
+        reservation.endDate,
+      )) {
+        if (date.slice(0, 7) === month) {
+          usedDates.add(date);
+        }
+      }
+    }
+
+    const newDates = uniqueRequestedDates.filter(
+      (date) => date.slice(0, 7) === month && !usedDates.has(date),
+    );
+
+    if (usedDates.size + newDates.length > maximumBookingDays) {
+      return {
+        allowed: false as const,
+        month,
+        maximumBookingDays,
+        usedBookingDays: usedDates.size,
+        requestedNewDays: newDates.length,
+      };
+    }
+  }
+
+  return {
+    allowed: true as const,
+  };
+}
+
 async function optionPayload(response: Response) {
   const user = current(response);
 
@@ -230,51 +477,55 @@ async function optionPayload(response: Response) {
 
   const assignedStreamIds = assignment?.streamIds ?? [];
 
-  const [practices, streams, templates, purposes] = await Promise.all([
-    PracticeModel.find({
-      practiceId: {
-        $in: assignedPracticeIds,
-      },
-      status: "ACTIVE",
-    })
-      .sort({
-        name: 1,
+  const [practices, streams, templates, purposes, configuration] =
+    await Promise.all([
+      PracticeModel.find({
+        practiceId: {
+          $in: assignedPracticeIds,
+        },
+        status: "ACTIVE",
       })
-      .lean(),
+        .sort({
+          name: 1,
+        })
+        .lean(),
 
-    StreamModel.find({
-      streamId: {
-        $in: assignedStreamIds,
-      },
-      practiceId: {
-        $in: assignedPracticeIds,
-      },
-      status: "ACTIVE",
-    })
-      .sort({
-        name: 1,
+      StreamModel.find({
+        streamId: {
+          $in: assignedStreamIds,
+        },
+        practiceId: {
+          $in: assignedPracticeIds,
+        },
+        status: "ACTIVE",
       })
-      .lean(),
+        .sort({
+          name: 1,
+        })
+        .lean(),
 
-    TemplateModel.find({
-      streamId: {
-        $in: assignedStreamIds,
-      },
-      enabled: true,
-    })
-      .sort({
-        displayName: 1,
+      TemplateModel.find({
+        streamId: {
+          $in: assignedStreamIds,
+        },
+        enabled: true,
       })
-      .lean(),
+        .sort({
+          displayName: 1,
+        })
+        .lean(),
 
-    CalendarPurposeModel.find({
-      status: "ACTIVE",
-    })
-      .sort({
-        name: 1,
+      CalendarPurposeModel.find({
+        status: "ACTIVE",
+        audience: "USER",
       })
-      .lean(),
-  ]);
+        .sort({
+          name: 1,
+        })
+        .lean(),
+
+      calendarConfiguration(),
+    ]);
 
   const normalizedStreams = streams.map((stream) => {
     const streamVms = templates
@@ -381,7 +632,24 @@ async function optionPayload(response: Response) {
       name: purpose.name,
 
       description: purpose.description ?? null,
+      audience: purpose.audience ?? "USER",
     })),
+
+    calendarConfiguration: {
+      maximumBookingDays: configuration?.maximumBookingDays ?? 7,
+
+      defaultStartTime: configuration?.defaultStartTime ?? "09:00",
+
+      defaultEndTime: configuration?.defaultEndTime ?? "18:00",
+    },
+
+    calendar_configuration: {
+      maximum_booking_days: configuration?.maximumBookingDays ?? 7,
+
+      default_start_time: configuration?.defaultStartTime ?? "09:00",
+
+      default_end_time: configuration?.defaultEndTime ?? "18:00",
+    },
   };
 }
 
@@ -745,11 +1013,93 @@ userWorkspaceRouter.get("/calendar", async (req, res, next) => {
   }
 });
 
+userWorkspaceRouter.get("/booking-limit-status", async (req, res, next) => {
+  try {
+    const user = current(res);
+
+    const month = typeof req.query.month === "string" ? req.query.month : "";
+
+    if (!/^\d{4}-\d{2}$/.test(month)) {
+      res.status(400).json({
+        detail: "Month must use YYYY-MM format.",
+      });
+      return;
+    }
+
+    const configuration = await activeCalendarConfiguration();
+
+    const maximumBookingDays = Number(configuration?.maximumBookingDays ?? 7);
+
+    const existing = await ReservationModel.find(
+      {
+        bookedByUserId: user.userId,
+
+        status: {
+          $in: ["CONFIRMED", "OVERRIDDEN"],
+        },
+
+        startDate: {
+          $lt: firstDateOfNextMonth(month),
+        },
+
+        endDate: {
+          $gte: `${month}-01`,
+        },
+      },
+      {
+        startDate: 1,
+        endDate: 1,
+      },
+    ).lean();
+
+    const usedDates = new Set<string>();
+
+    for (const reservation of existing) {
+      for (const date of uniqueDatesBetween(
+        reservation.startDate,
+        reservation.endDate,
+      )) {
+        if (date.slice(0, 7) === month) {
+          usedDates.add(date);
+        }
+      }
+    }
+
+    const usedBookingDays = usedDates.size;
+
+    const remainingBookingDays = Math.max(
+      0,
+      maximumBookingDays - usedBookingDays,
+    );
+
+    res.json({
+      month,
+
+      maximumBookingDays,
+      maximum_booking_days: maximumBookingDays,
+
+      usedBookingDays,
+      used_booking_days: usedBookingDays,
+
+      remainingBookingDays,
+      remaining_booking_days: remainingBookingDays,
+
+      bookedDates: Array.from(usedDates).sort(),
+
+      booked_dates: Array.from(usedDates).sort(),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 userWorkspaceRouter.post("/bookings", async (req, res, next) => {
   try {
     const rawBody = req.body as Record<string, unknown>;
 
     const user = current(res);
+
+    const configuration = await calendarConfiguration();
 
     const readText = (camelCaseKey: string, snakeCaseKey: string): string => {
       const camelCaseValue = rawBody[camelCaseKey];
@@ -787,11 +1137,15 @@ userWorkspaceRouter.post("/bookings", async (req, res, next) => {
 
     const commonStartTime = commonFullDay
       ? "00:00"
-      : readText("startTime", "start_time") || "09:00";
+      : readText("startTime", "start_time") ||
+        configuration?.defaultStartTime ||
+        "09:00";
 
     const commonEndTime = commonFullDay
       ? "23:59"
-      : readText("endTime", "end_time") || "18:00";
+      : readText("endTime", "end_time") ||
+        configuration?.defaultEndTime ||
+        "18:00";
 
     if (
       !practiceId ||
@@ -854,6 +1208,7 @@ userWorkspaceRouter.post("/bookings", async (req, res, next) => {
 
     const purpose = await CalendarPurposeModel.findOne({
       status: "ACTIVE",
+      audience: "USER",
       $or: [
         {
           purposeId: purposeValue,
@@ -986,6 +1341,35 @@ userWorkspaceRouter.post("/bookings", async (req, res, next) => {
         });
         return;
       }
+    }
+
+    const monthlyLimit = await enforceMonthlyUserBookingLimit(
+      user.userId,
+      slots.map((slot) => slot.date),
+    );
+
+    if (!monthlyLimit.allowed) {
+      res.status(409).json({
+        code: "MONTHLY_BOOKING_LIMIT_REACHED",
+
+        detail: "Monthly booking limit reached.",
+
+        month: monthlyLimit.month,
+
+        maximumBookingDays: monthlyLimit.maximumBookingDays,
+
+        maximum_booking_days: monthlyLimit.maximumBookingDays,
+
+        usedBookingDays: monthlyLimit.usedBookingDays,
+
+        used_booking_days: monthlyLimit.usedBookingDays,
+
+        requestedNewDays: monthlyLimit.requestedNewDays,
+
+        requested_new_days: monthlyLimit.requestedNewDays,
+      });
+
+      return;
     }
 
     /*
@@ -1137,6 +1521,36 @@ userWorkspaceRouter.put("/bookings/:id", async (req, res, next) => {
       res.status(403).json({ detail: "You can book only an assigned Stream." });
       return;
     }
+    const monthlyLimit = await enforceMonthlyUserBookingLimit(
+      user.userId,
+      datesBetween(startDate, endDate),
+      id,
+    );
+
+    if (!monthlyLimit.allowed) {
+      res.status(409).json({
+        code: "MONTHLY_BOOKING_LIMIT_REACHED",
+
+        detail: "Monthly booking limit reached.",
+
+        month: monthlyLimit.month,
+
+        maximumBookingDays: monthlyLimit.maximumBookingDays,
+
+        maximum_booking_days: monthlyLimit.maximumBookingDays,
+
+        usedBookingDays: monthlyLimit.usedBookingDays,
+
+        used_booking_days: monthlyLimit.usedBookingDays,
+
+        requestedNewDays: monthlyLimit.requestedNewDays,
+
+        requested_new_days: monthlyLimit.requestedNewDays,
+      });
+
+      return;
+    }
+
     if (
       await hasConflict(
         streamId,

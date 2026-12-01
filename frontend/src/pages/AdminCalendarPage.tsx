@@ -87,6 +87,14 @@ type PracticeApiItem = {
   practiceId?: string;
   name: string;
   status?: string;
+  code?: string;
+  month?: string;
+  maximumBookingDays?: number;
+  maximum_booking_days?: number;
+  usedBookingDays?: number;
+  used_booking_days?: number;
+  requestedNewDays?: number;
+  requested_new_days?: number;
 };
 
 type StreamApiItem = {
@@ -109,8 +117,22 @@ type PurposeApiResponse = BaseApiResponse & {
 
 type CalendarActionResponse = BaseApiResponse & {
   bookingId?: string;
+  booking_id?: string;
   eventId?: string;
+  event_id?: string;
   status?: string;
+
+  code?: string;
+  month?: string;
+
+  maximumBookingDays?: number;
+  maximum_booking_days?: number;
+
+  usedBookingDays?: number;
+  used_booking_days?: number;
+
+  requestedNewDays?: number;
+  requested_new_days?: number;
 };
 
 async function j<T extends BaseApiResponse>(response: Response): Promise<T> {
@@ -318,6 +340,14 @@ export function AdminCalendarPage({
   const [fullDay, setFullDay] = useState(true);
 
   const [submitting, setSubmitting] = useState(false);
+
+  const [monthlyBookingLimit, setMonthlyBookingLimit] = useState<{
+    month: string;
+    maximumBookingDays: number;
+    usedBookingDays: number;
+    requestedNewDays: number;
+    remainingBookingDays?: number;
+  } | null>(null);
 
   const [occurrenceDate, setOccurrenceDate] = useState("");
 
@@ -641,6 +671,8 @@ export function AdminCalendarPage({
       ? "/api/admin/full-calendar/range-time-availability"
       : "/api/admin/admin-team-calendar/range-time-availability";
 
+  const selectedBookingId = selected?.bookingId;
+
   const availabilityRequestContext = useMemo<Record<string, string>>((): Record<
     string,
     string
@@ -649,8 +681,8 @@ export function AdminCalendarPage({
       return {
         practice_id: bookingPractice,
         stream_id: bookingStream,
-        ...(isUserViewer && selected?.bookingId
-          ? { exclude_reservation_id: selected.bookingId }
+        ...(isUserViewer && selectedBookingId
+          ? { exclude_reservation_id: selectedBookingId }
           : {}),
       };
     }
@@ -663,7 +695,7 @@ export function AdminCalendarPage({
     bookingStream,
     bookingType,
     isUserViewer,
-    selected?.bookingId,
+    selectedBookingId,
   ]);
 
   const availableBookingStreams = (streams ?? []).filter(
@@ -781,6 +813,97 @@ export function AdminCalendarPage({
         : booking.stream.name
     }`;
   });
+
+  function selectedRangeDates(rangeStart: string, rangeEnd: string): string[] {
+    const dates: string[] = [];
+
+    const cursor = new Date(`${rangeStart}T00:00:00.000Z`);
+
+    const lastDate = new Date(`${rangeEnd}T00:00:00.000Z`);
+
+    while (cursor <= lastDate) {
+      dates.push(cursor.toISOString().slice(0, 10));
+
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
+    }
+
+    return dates;
+  }
+
+  async function validateUserSelectedRange(
+    rangeStart: string,
+    rangeEnd: string,
+  ): Promise<boolean> {
+    /*
+     * Admin and Superadmin do not have a monthly limit.
+     */
+    if (!isUserViewer) {
+      return true;
+    }
+
+    const selectedDates = selectedRangeDates(rangeStart, rangeEnd);
+
+    const months = Array.from(
+      new Set(selectedDates.map((date) => date.slice(0, 7))),
+    ).sort();
+
+    for (const selectedMonth of months) {
+      const response = await fetch(
+        `/api/user/booking-limit-status?month=${selectedMonth}`,
+        {
+          credentials: "include",
+        },
+      );
+
+      const body = await response.json();
+
+      if (!response.ok) {
+        setMessage(
+          body.detail || "Unable to validate the monthly booking limit.",
+        );
+
+        return false;
+      }
+
+      const bookedDates = new Set<string>(
+        body.bookedDates ?? body.booked_dates ?? [],
+      );
+
+      const selectedNewDates = selectedDates.filter(
+        (date) => date.slice(0, 7) === selectedMonth && !bookedDates.has(date),
+      );
+
+      const maximumBookingDays = Number(
+        body.maximumBookingDays ?? body.maximum_booking_days ?? 0,
+      );
+
+      const usedBookingDays = Number(
+        body.usedBookingDays ?? body.used_booking_days ?? bookedDates.size,
+      );
+
+      const remainingBookingDays = Number(
+        body.remainingBookingDays ??
+          body.remaining_booking_days ??
+          Math.max(0, maximumBookingDays - usedBookingDays),
+      );
+
+      if (selectedNewDates.length > remainingBookingDays) {
+        setMonthlyBookingLimit({
+          month: selectedMonth,
+          maximumBookingDays,
+          usedBookingDays,
+          requestedNewDays: selectedNewDates.length,
+          remainingBookingDays,
+        });
+
+        setMessage("");
+
+        return false;
+      }
+    }
+
+    return true;
+  }
 
   function openDialog(target: "booking" | "action" | "legend") {
     if (target === "booking") {
@@ -1409,6 +1532,31 @@ export function AdminCalendarPage({
 
       const data = await j<CalendarActionResponse>(response);
 
+      if (!response.ok && data.code === "MONTHLY_BOOKING_LIMIT_REACHED") {
+        const maximumBookingDays =
+          data.maximumBookingDays ?? data.maximum_booking_days ?? 0;
+
+        const usedBookingDays =
+          data.usedBookingDays ?? data.used_booking_days ?? 0;
+
+        const requestedNewDays =
+          data.requestedNewDays ?? data.requested_new_days ?? 0;
+
+        setMonthlyBookingLimit({
+          month: data.month ?? "",
+          maximumBookingDays,
+          usedBookingDays,
+          requestedNewDays,
+          remainingBookingDays: Math.max(
+            0,
+            maximumBookingDays - usedBookingDays,
+          ),
+        });
+
+        setMessage("");
+        return;
+      }
+
       if (!response.ok) {
         const failureMessage = apiErrorMessage(data, "Calendar action failed.");
 
@@ -1571,11 +1719,18 @@ export function AdminCalendarPage({
                 colorForStatus={(bookingStatus) =>
                   colors[bookingStatus] || "border-slate-400 " + "bg-slate-50"
                 }
-                onRangeConfirm={(confirmedStart, confirmedEnd) => {
+                onRangeConfirm={async (confirmedStart, confirmedEnd) => {
+                  const allowed = await validateUserSelectedRange(
+                    confirmedStart,
+                    confirmedEnd,
+                  );
+
+                  if (!allowed) {
+                    return;
+                  }
+
                   setStart(confirmedStart);
-
                   setEnd(confirmedEnd);
-
                   setMessage("");
                   openDialog("booking");
                 }}
@@ -2838,6 +2993,57 @@ export function AdminCalendarPage({
               </div>
             </div>
           )}
+          {monthlyBookingLimit && (
+            <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 p-4">
+              <section className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl">
+                <h2 className="text-xl font-bold text-red-800">
+                  Monthly booking limit reached
+                </h2>
+
+                <p className="mt-3 text-sm text-slate-600">
+                  The selected date range exceeds the User booking allowance for{" "}
+                  {monthlyBookingLimit.month}.
+                </p>
+
+                <div className="mt-5 space-y-3 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-900">
+                  <p>
+                    <strong>Monthly limit:</strong>{" "}
+                    {monthlyBookingLimit.maximumBookingDays} days
+                  </p>
+
+                  <p>
+                    <strong>Already booked:</strong>{" "}
+                    {monthlyBookingLimit.usedBookingDays} unique days
+                  </p>
+
+                  <p>
+                    <strong>New dates selected:</strong>{" "}
+                    {monthlyBookingLimit.requestedNewDays} unique days
+                  </p>
+
+                  <p>
+                    <strong>Days left this month:</strong>{" "}
+                    {monthlyBookingLimit.remainingBookingDays ??
+                      Math.max(
+                        0,
+                        monthlyBookingLimit.maximumBookingDays -
+                          monthlyBookingLimit.usedBookingDays,
+                      )}{" "}
+                    days
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setMonthlyBookingLimit(null)}
+                  className="mt-5 h-11 w-full rounded-lg bg-blue-700 font-bold text-white"
+                >
+                  Close
+                </button>
+              </section>
+            </div>
+          )}
+
           {dialog === "legend" && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
               <div className="w-full max-w-md rounded bg-white p-6">
