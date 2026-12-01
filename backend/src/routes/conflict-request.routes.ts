@@ -256,10 +256,18 @@ async function transfer(item: any) {
     booking.removedOpenForBooking = true;
     await booking.save();
   } else {
+    const firstKeptSlot = kept[0];
+
+    if (!firstKeptSlot) {
+      throw new Error("Unable to preserve remaining booking time.");
+    }
+
     booking.fullDay = false;
-    booking.startTime = kept[0].startTime;
-    booking.endTime = kept[0].endTime;
+    booking.startTime = firstKeptSlot.startTime;
+    booking.endTime = firstKeptSlot.endTime;
+
     await booking.save();
+
     for (const slot of kept.slice(1)) {
       const clone = booking.toObject();
       delete clone._id;

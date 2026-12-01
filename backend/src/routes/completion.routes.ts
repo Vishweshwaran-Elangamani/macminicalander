@@ -677,14 +677,3 @@ adminCompletionRouter.get("/full-calendar", async (q, r, n) => {
     n(e);
   }
 });
-adminCompletionRouter.get("/macmini-folders/roots", async (_q, r) => {
-  r.json({
-    roots: [
-      { path: "/Users/Superadmin", name: "Superadmin Home" },
-      {
-        path: "/Users/Superadmin/macmini-fabric-control-mern",
-        name: "Fabric Control MERN",
-      },
-    ],
-  });
-});

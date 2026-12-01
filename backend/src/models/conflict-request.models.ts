@@ -4,10 +4,22 @@ const prioritySchema = new Schema(
   {
     priorityId: { type: String, required: true, unique: true, index: true },
     name: { type: String, required: true, trim: true },
-    code: { type: String, required: true, unique: true, uppercase: true, trim: true },
+    code: {
+      type: String,
+      required: true,
+      unique: true,
+      uppercase: true,
+      trim: true,
+    },
     score: { type: Number, required: true, min: 1, max: 100 },
     responseMinutes: { type: Number, required: true, min: 1, max: 1440 },
-    finalDecisionBufferMinutes: { type: Number, required: true, min: 0, max: 240, default: 5 },
+    finalDecisionBufferMinutes: {
+      type: Number,
+      required: true,
+      min: 0,
+      max: 240,
+      default: 5,
+    },
     enabled: { type: Boolean, default: true, index: true },
     createdBy: { type: String, required: true },
     updatedBy: { type: String, default: null },
@@ -17,19 +29,40 @@ const prioritySchema = new Schema(
 
 const historySchema = new Schema(
   {
-    action: { type: String, required: true },
-    actorUserId: { type: String, default: null },
-    actorRole: { type: String, default: null },
-    note: { type: String, default: null },
-    at: { type: Date, default: Date.now },
+    action: {
+      type: String,
+      required: true,
+    },
+    actorUserId: {
+      type: String,
+      default: null,
+    },
+    actorRole: {
+      type: String,
+      default: null,
+    },
+    note: {
+      type: String,
+      default: null,
+    },
+    at: {
+      type: Date,
+      default: Date.now,
+    },
+  },
+  {
     _id: false,
   },
-  { _id: false },
 );
 
 const requestSchema = new Schema(
   {
-    conflictRequestId: { type: String, required: true, unique: true, index: true },
+    conflictRequestId: {
+      type: String,
+      required: true,
+      unique: true,
+      index: true,
+    },
     bookingId: { type: String, required: true, index: true },
     requesterUserId: { type: String, required: true, index: true },
     bookingOwnerUserId: { type: String, required: true, index: true },
@@ -53,7 +86,15 @@ const requestSchema = new Schema(
     participantUserIds: { type: [String], default: [], index: true },
     status: {
       type: String,
-      enum: ["PENDING_TEAM", "PENDING_BOOKED_TEAM", "ESCALATED_TO_ADMIN", "APPROVED", "REJECTED", "WITHDRAWN", "EXPIRED"],
+      enum: [
+        "PENDING_TEAM",
+        "PENDING_BOOKED_TEAM",
+        "ESCALATED_TO_ADMIN",
+        "APPROVED",
+        "REJECTED",
+        "WITHDRAWN",
+        "EXPIRED",
+      ],
       default: "PENDING_TEAM",
       index: true,
     },
@@ -62,7 +103,11 @@ const requestSchema = new Schema(
     escalatedToAdminAt: { type: Date, default: null },
     decidedAt: { type: Date, default: null },
     decidedByUserId: { type: String, default: null },
-    decision: { type: String, enum: ["APPROVED", "REJECTED", null], default: null },
+    decision: {
+      type: String,
+      enum: ["APPROVED", "REJECTED", null],
+      default: null,
+    },
     decisionNote: { type: String, default: null },
     approvedReservationId: { type: String, default: null },
     history: { type: [historySchema], default: [] },
@@ -73,5 +118,12 @@ requestSchema.index({ status: 1, escalateAt: 1 });
 requestSchema.index({ requesterUserId: 1, createdAt: -1 });
 requestSchema.index({ participantUserIds: 1, status: 1, createdAt: -1 });
 
-export const ConflictPriorityModel = model("ConflictPriority", prioritySchema);
-export const ConflictRequestModel = model("ConflictRequest", requestSchema);
+export const ConflictPriorityModel = model<any>(
+  "ConflictPriority",
+  prioritySchema,
+);
+
+export const ConflictRequestModel = model<any>(
+  "ConflictRequest",
+  requestSchema,
+);
