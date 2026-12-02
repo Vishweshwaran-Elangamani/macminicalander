@@ -64,8 +64,37 @@ const templateSchema = new Schema(
     displayName: { type: String, required: true, trim: true },
     expectedVmName: { type: String, required: true, trim: true },
     terraformFolder: { type: String, required: true },
-    terraformStatePath: { type: String, default: null },
-    enabled: { type: Boolean, default: true, index: true },
+    terraformStatePath: {
+      type: String,
+      default: null,
+    },
+
+    creationCommands: {
+      type: [String],
+      default: [
+        "terraform init",
+        "terraform validate",
+        "terraform plan",
+        "terraform apply",
+      ],
+    },
+
+    deletionCommands: {
+      type: [String],
+      default: ["terraform destroy"],
+    },
+
+    pathEntryMode: {
+      type: String,
+      enum: ["BROWSE", "MANUAL"],
+      default: "BROWSE",
+    },
+
+    enabled: {
+      type: Boolean,
+      default: true,
+      index: true,
+    },
     createdBy: { type: String, required: true },
   },
   { timestamps: true, collection: "approvedVms" },
@@ -78,6 +107,14 @@ const purposeSchema = new Schema(
     purposeId: { type: String, required: true, unique: true, index: true },
     name: { type: String, required: true, trim: true },
     description: { type: String, default: null },
+
+    audience: {
+      type: String,
+      enum: ["USER", "ADMIN"],
+      default: "USER",
+      required: true,
+      index: true,
+    },
     status: {
       type: String,
       enum: ["ACTIVE", "DISABLED", "DELETED"],

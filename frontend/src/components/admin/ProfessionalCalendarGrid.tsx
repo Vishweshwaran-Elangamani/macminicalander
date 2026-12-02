@@ -156,28 +156,27 @@ function formatDate(value: string) {
 
 function createMonthGrid(year: number, month: number) {
   const firstDay = new Date(year, month - 1, 1);
-
-  const lastDay = new Date(year, month, 0);
-
   const gridStart = new Date(firstDay);
-
   gridStart.setDate(firstDay.getDate() - firstDay.getDay());
 
-  const gridEnd = new Date(lastDay);
-
-  gridEnd.setDate(lastDay.getDate() + (6 - lastDay.getDay()));
+  // Render through the week containing day 7 of the following month.
+  const nextMonthDaySeven = new Date(year, month, 7);
+  const gridEnd = new Date(nextMonthDaySeven);
+  gridEnd.setDate(
+    nextMonthDaySeven.getDate() + (6 - nextMonthDaySeven.getDay()),
+  );
 
   const days: Date[] = [];
-
   const cursor = new Date(gridStart);
-
   while (cursor <= gridEnd) {
     days.push(new Date(cursor));
-
     cursor.setDate(cursor.getDate() + 1);
   }
-
   return days;
+}
+
+function bookingWindowEnd(today: Date) {
+  return new Date(today.getFullYear(), today.getMonth() + 1, 7);
 }
 
 export function ProfessionalCalendarGrid({
@@ -204,7 +203,9 @@ export function ProfessionalCalendarGrid({
 
   const days = useMemo(() => createMonthGrid(year, month), [month, year]);
 
-  const today = toDateKey(new Date());
+  const currentDate = new Date();
+  const today = toDateKey(currentDate);
+  const maximumBookableDate = toDateKey(bookingWindowEnd(currentDate));
 
   const displayRange = useMemo<DateRange | null>(() => {
     if (!startDate) {
@@ -674,7 +675,19 @@ export function ProfessionalCalendarGrid({
 
               const isPast = date < today;
 
-              const isSelectable = isCurrentMonth && !isPast;
+              const followingMonth = new Date(year, month, 1);
+              const isNextMonthFirstSeven =
+                day.getFullYear() === followingMonth.getFullYear() &&
+                day.getMonth() === followingMonth.getMonth() &&
+                day.getDate() <= 7;
+
+              const isInsideDisplayedBookingWindow =
+                isCurrentMonth || isNextMonthFirstSeven;
+
+              const isSelectable =
+                isInsideDisplayedBookingWindow &&
+                !isPast &&
+                date <= maximumBookableDate;
 
               const isStart = displayRange?.start === date;
 
@@ -686,13 +699,10 @@ export function ProfessionalCalendarGrid({
                 date >= displayRange!.start &&
                 date <= displayRange!.end;
 
-              /*
-               * Do not display bookings in
-               * adjacent-month filler cells.
-               * The booking appears only in
-               * its actual month.
-               */
-              const dateBookings = isCurrentMonth ? bookingsForDate(date) : [];
+              // Load booking cards for current month and next month days 1-7.
+              const dateBookings = isInsideDisplayedBookingWindow
+                ? bookingsForDate(date)
+                : [];
 
               const isExpanded = expandedDates.has(date);
 
@@ -773,9 +783,15 @@ export function ProfessionalCalendarGrid({
                 isSelectable
                   ? "cursor-pointer " + "hover:!bg-blue-50"
                   : "cursor-not-allowed " + "text-slate-400",
-                !isCurrentMonth ? "!bg-slate-100 " + "opacity-50" : "",
-                isPast && isCurrentMonth ? "!bg-slate-100 " + "opacity-60" : "",
-                isSelectable && !isInRange ? "!bg-white" : "",
+                !isInsideDisplayedBookingWindow
+                  ? "!bg-slate-200 opacity-55"
+                  : "",
+                isPast && isCurrentMonth
+                  ? "!bg-slate-200 opacity-60"
+                  : "",
+                isSelectable && !isInRange
+                  ? "!bg-emerald-50/30"
+                  : "",
                 isInRange
                   ? "!bg-blue-100 " +
                     "shadow-[inset_0_2px_0_rgba(37,99,235,0.22),inset_0_-2px_0_rgba(37,99,235,0.22)]"
@@ -803,9 +819,9 @@ export function ProfessionalCalendarGrid({
                   tabIndex={isSelectable ? 0 : -1}
                   aria-disabled={!isSelectable}
                   aria-label={
-                    isCurrentMonth
+                    isSelectable
                       ? `Select ${formatDate(date)}`
-                      : `${formatDate(date)}, outside current month`
+                      : `${formatDate(date)}, unavailable`
                   }
                   onClick={() => {
                     if (isSelectable && !hasFullDayBooking) {
@@ -842,7 +858,9 @@ export function ProfessionalCalendarGrid({
                         isToday && isCurrentMonth
                           ? "bg-blue-700 " + "text-white"
                           : "",
-                        isCurrentMonth ? "text-slate-950" : "text-slate-400",
+                        isInsideDisplayedBookingWindow
+                          ? "text-slate-950"
+                          : "text-slate-400",
                       ].join(" ")}
                     >
                       {day.getDate()}
@@ -863,7 +881,7 @@ export function ProfessionalCalendarGrid({
                     )}
                   </div>
 
-                  {isCurrentMonth && !isPast && (
+                  {isSelectable && (
                     <div
                       className={[
                         "mt-2 rounded-md border px-2 py-1.5 text-xs font-bold",
@@ -1014,7 +1032,7 @@ export function ProfessionalCalendarGrid({
                 className="absolute right-3 top-3 z-20 flex h-9 w-9 items-center justify-center rounded-full border border-slate-300 bg-white text-2xl font-bold leading-none text-slate-600 shadow-md transition hover:border-red-300 hover:bg-red-50 hover:text-red-700 focus:outline-none focus:ring-2 focus:ring-red-400"
               >
                 <span aria-hidden="true" className="-mt-0.5">
-                  ×
+                  —
                 </span>
               </button>
 

@@ -2,14 +2,16 @@ import {
   CalendarDays,
   LayoutDashboard,
   ListChecks,
+  MessagesSquare,
   LogOut,
   Menu,
   UserRound,
+  UsersRound,
   X,
 } from "lucide-react";
 import { useState } from "react";
 import type { AuthUser } from "../../types/auth";
-export type UserPage = "dashboard" | "calendar" | "bookings" | "profile";
+export type UserPage = "dashboard" | "calendar" | "bookings" | "conflicts" | "team" | "profile";
 type Props = {
   user: AuthUser;
   activePage: UserPage;
@@ -21,6 +23,8 @@ const nav = [
   { id: "dashboard" as const, label: "Dashboard", icon: LayoutDashboard },
   { id: "calendar" as const, label: "Common Calendar", icon: CalendarDays },
   { id: "bookings" as const, label: "My Bookings", icon: ListChecks },
+  { id: "conflicts" as const, label: "Conflict Requests", icon: MessagesSquare },
+  { id: "team" as const, label: "My Team", icon: UsersRound },
   { id: "profile" as const, label: "Profile", icon: UserRound },
 ];
 export function UserShell({

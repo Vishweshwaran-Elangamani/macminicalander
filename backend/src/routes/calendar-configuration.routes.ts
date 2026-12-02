@@ -16,44 +16,23 @@ const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const input = z
   .object({
     maximum_booking_days: z.coerce.number().int().min(1).max(31),
-    current_month_only: z.coerce.boolean(),
-    future_month_requires_approval: z.coerce.boolean(),
-    allow_past_dates: z.coerce.boolean(),
-    reason_min_length: z.coerce.number().int().min(3).max(100),
-    reason_max_length: z.coerce.number().int().min(50).max(2000),
-    conflict_policy: z.enum([
-      "BLOCK",
-      "REQUIRE_ADMIN_APPROVAL",
-      "ALLOW_WITH_WARNING",
-    ]),
-    week_starts_on: z.enum(["SUNDAY", "MONDAY"]),
-    default_view: z.enum(["MONTH", "LIST"]),
-    show_cancelled: z.coerce.boolean(),
+
     default_start_time: time,
+
     default_end_time: time,
-    allow_user_time_change: z.coerce.boolean(),
-    change_reason: z.string().trim().min(3).max(2000),
+
+    change_reason: z.string().trim().min(5).max(500),
   })
   .superRefine((value, context) => {
-    if (value.reason_min_length > value.reason_max_length)
-      context.addIssue({
-        code: "custom",
-        path: ["reason_min_length"],
-        message: "Minimum reason length cannot exceed maximum.",
-      });
-    if (value.default_start_time >= value.default_end_time)
+    if (value.default_start_time >= value.default_end_time) {
       context.addIssue({
         code: "custom",
         path: ["default_end_time"],
-        message: "Default end time must be later than start time.",
+        message: "Default User end time must be later than start time.",
       });
-    if (value.change_reason.length < value.reason_min_length)
-      context.addIssue({
-        code: "custom",
-        path: ["change_reason"],
-        message: "Change reason is shorter than the configured minimum.",
-      });
+    }
   });
+
 async function getConfiguration() {
   return CalendarConfigurationModel.findOneAndUpdate(
     { configurationId: "PRIMARY" },
@@ -63,21 +42,16 @@ async function getConfiguration() {
 }
 const dto = (item: any) => ({
   maximum_booking_days: item.maximumBookingDays,
-  current_month_only: Number(item.currentMonthOnly),
-  future_month_requires_approval: Number(item.futureMonthRequiresApproval),
-  allow_past_dates: Number(item.allowPastDates),
-  reason_min_length: item.reasonMinLength,
-  reason_max_length: item.reasonMaxLength,
-  conflict_policy: item.conflictPolicy,
-  week_starts_on: item.weekStartsOn,
-  default_view: item.defaultView,
-  show_cancelled: Number(item.showCancelled),
+
   default_start_time: item.defaultStartTime,
+
   default_end_time: item.defaultEndTime,
-  allow_user_time_change: Number(item.allowUserTimeChange),
+
   updated_by: item.updatedBy ?? null,
+
   updated_at: item.updatedAt?.toISOString?.() ?? item.updatedAt ?? null,
 });
+
 calendarConfigurationRouter.get(
   "/admin/completion/calendar-config",
   async (_request, response, next) => {
@@ -98,18 +72,11 @@ calendarConfigurationRouter.put(
       const previousValue = dto(item);
       Object.assign(item, {
         maximumBookingDays: payload.maximum_booking_days,
-        currentMonthOnly: payload.current_month_only,
-        futureMonthRequiresApproval: payload.future_month_requires_approval,
-        allowPastDates: payload.allow_past_dates,
-        reasonMinLength: payload.reason_min_length,
-        reasonMaxLength: payload.reason_max_length,
-        conflictPolicy: payload.conflict_policy,
-        weekStartsOn: payload.week_starts_on,
-        defaultView: payload.default_view,
-        showCancelled: payload.show_cancelled,
+
         defaultStartTime: payload.default_start_time,
+
         defaultEndTime: payload.default_end_time,
-        allowUserTimeChange: payload.allow_user_time_change,
+
         updatedBy: current.email,
       });
       await item.save();

@@ -68,7 +68,10 @@ const templateSchema = z.object({
   terraform_state_path: z.string().trim().max(1000).nullable().optional(),
   terraformStatePath: z.string().trim().max(1000).nullable().optional(),
 });
-const purposeSchema = baseSchema.extend({ reason });
+const purposeSchema = baseSchema.extend({
+  audience: z.enum(["USER", "ADMIN"]),
+  reason,
+});
 const reasonSchema = z.object({ reason });
 
 async function audit(
@@ -101,6 +104,7 @@ function practiceDto(value: any) {
     practice_id: value.practiceId,
     name: value.name,
     description: value.description ?? null,
+    audience: value.audience ?? "USER",
     status: value.status,
     createdAt: value.createdAt,
     updatedAt: value.updatedAt,
@@ -170,6 +174,7 @@ function purposeDto(value: any) {
     purposeId: value.purposeId,
     name: value.name,
     description: value.description ?? null,
+    audience: value.audience ?? "USER",
     status: value.status,
     createdByEmail: value.createdByEmail,
     createdAt: value.createdAt,
@@ -504,6 +509,7 @@ async function seedPurposes(res: Response) {
           purposeId: randomUUID(),
           name,
           description,
+          audience: "USER",
           createdBy: current.userId,
           createdByEmail: current.email,
         },
@@ -514,19 +520,41 @@ async function seedPurposes(res: Response) {
 organizationRouter.get("/calendar-purposes", async (req, res, next) => {
   try {
     await seedPurposes(res);
+
     const includeInactive = req.query.include_inactive === "true";
+
+    const requestedAudience =
+      req.query.audience === "USER" || req.query.audience === "ADMIN"
+        ? req.query.audience
+        : null;
+
     const filter: Record<string, unknown> = includeInactive
-      ? { status: { $ne: "DELETED" } }
-      : { status: "ACTIVE" };
-    res.json({
-      purposes: (await CalendarPurposeModel.find(filter).sort({ name: 1 })).map(
-        purposeDto,
-      ),
+      ? {
+          status: {
+            $ne: "DELETED",
+          },
+        }
+      : {
+          status: "ACTIVE",
+        };
+
+    if (requestedAudience) {
+      filter.audience = requestedAudience;
+    }
+
+    const purposes = await CalendarPurposeModel.find(filter).sort({
+      audience: 1,
+      name: 1,
     });
-  } catch (e) {
-    next(e);
+
+    res.json({
+      purposes: purposes.map(purposeDto),
+    });
+  } catch (error) {
+    next(error);
   }
 });
+
 organizationRouter.post("/calendar-purposes", async (req, res, next) => {
   try {
     const body = purposeSchema.parse(req.body);
@@ -535,6 +563,7 @@ organizationRouter.post("/calendar-purposes", async (req, res, next) => {
       purposeId: randomUUID(),
       name: body.name,
       description: body.description ?? null,
+      audience: body.audience,
       createdBy: current.userId,
       createdByEmail: current.email,
     });
@@ -569,6 +598,7 @@ organizationRouter.put("/calendar-purposes/:id", async (req, res, next) => {
     const before = purposeDto(item);
     item.name = body.name;
     item.description = body.description ?? null;
+    item.audience = body.audience;
     item.updatedBy = actor(res).userId;
     item.updatedByEmail = actor(res).email;
     await item.save();

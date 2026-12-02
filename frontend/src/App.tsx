@@ -13,6 +13,8 @@ import { ApprovedVmsPage } from "./pages/ApprovedVmsPage";
 import { AdminStreamsPage } from "./pages/AdminStreamsPage";
 import { AdminCalendarPage } from "./pages/AdminCalendarPage";
 import { CalendarConfigurationPage } from "./pages/CalendarConfigurationPage";
+import { ConflictRequestsPage } from "./pages/ConflictRequestsPage";
+import { TeamHierarchyPage } from "./pages/TeamHierarchyPage";
 import { AdminReadOnlyPage } from "./pages/AdminReadOnlyPage";
 
 import { AdminManagementWorkspace } from "./pages/AdminManagementWorkspace";
@@ -31,6 +33,53 @@ import type { AuthUser, SessionResponse } from "./types/auth";
 type SetupStatus = {
   setupRequired: boolean;
 };
+
+const SUPERADMIN_PAGES: SuperadminPage[] = [
+  "dashboard",
+  "admins",
+  "email",
+  "system-control",
+  "audit",
+  "errors",
+  "profile",
+];
+
+const ADMIN_PAGES: AdminPage[] = [
+  "dashboard",
+  "practices",
+  "users",
+  "projects",
+  "fabrics",
+  "templates",
+  "calendar",
+  "bookings",
+  "conflicts",
+  "calendar-configuration",
+  "vm-inventory",
+  "logs",
+  "profile",
+];
+
+const USER_PAGES: UserPage[] = [
+  "dashboard",
+  "calendar",
+  "bookings",
+  "conflicts",
+  "team",
+  "profile",
+];
+
+function restoredPage<Page extends string>(
+  key: string,
+  allowed: Page[],
+  fallback: Page,
+): Page {
+  const stored = window.localStorage.getItem(key);
+  return stored && allowed.includes(stored as Page)
+    ? (stored as Page)
+    : fallback;
+}
+
 
 function LoadingScreen() {
   return (
@@ -129,13 +178,31 @@ function App() {
 
   const [error, setError] = useState("");
 
-  const [activePage, setActivePage] = useState<SuperadminPage>("dashboard");
+  const [activePage, setActivePage] = useState<SuperadminPage>(() =>
+    restoredPage("fabric-control:superadmin-page", SUPERADMIN_PAGES, "dashboard"),
+  );
 
-  const [activeAdminPage, setActiveAdminPage] =
-    useState<AdminPage>("dashboard");
-  const [activeUserPage, setActiveUserPage] = useState<UserPage>("dashboard");
+  const [activeAdminPage, setActiveAdminPage] = useState<AdminPage>(() =>
+    restoredPage("fabric-control:admin-page", ADMIN_PAGES, "dashboard"),
+  );
+
+  const [activeUserPage, setActiveUserPage] = useState<UserPage>(() =>
+    restoredPage("fabric-control:user-page", USER_PAGES, "dashboard"),
+  );
 
   const [changingPassword, setChangingPassword] = useState(false);
+
+  useEffect(() => {
+    window.localStorage.setItem("fabric-control:superadmin-page", activePage);
+  }, [activePage]);
+
+  useEffect(() => {
+    window.localStorage.setItem("fabric-control:admin-page", activeAdminPage);
+  }, [activeAdminPage]);
+
+  useEffect(() => {
+    window.localStorage.setItem("fabric-control:user-page", activeUserPage);
+  }, [activeUserPage]);
 
   async function refreshApplication() {
     setLoading(true);
@@ -241,8 +308,13 @@ function App() {
       credentials: "include",
     });
 
+    window.localStorage.removeItem("fabric-control:superadmin-page");
+    window.localStorage.removeItem("fabric-control:admin-page");
+    window.localStorage.removeItem("fabric-control:user-page");
     setUser(null);
     setActivePage("dashboard");
+    setActiveAdminPage("dashboard");
+    setActiveUserPage("dashboard");
     setChangingPassword(false);
   }
 
@@ -380,8 +452,12 @@ function App() {
           <AdminStreamsPage />
         ) : activeAdminPage === "calendar" ? (
           <AdminCalendarPage />
+        ) : activeAdminPage === "bookings" ? (
+          <AdminCalendarPage />
         ) : activeAdminPage === "calendar-configuration" ? (
           <CalendarConfigurationPage />
+        ) : activeAdminPage === "conflicts" ? (
+          <ConflictRequestsPage user={user} admin />
         ) : activeAdminPage === "logs" ? (
           <AdminReadOnlyPage kind="logs" />
         ) : activeAdminPage === "vm-inventory" ? (
@@ -431,12 +507,18 @@ function App() {
         onNavigate={setActiveUserPage}
         onLogout={logout}
       >
-        <UserWorkspacePage
-          user={user}
-          page={activeUserPage}
-          onNavigate={setActiveUserPage}
-          onChangePassword={() => setChangingPassword(true)}
-        />
+        {activeUserPage === "conflicts" ? (
+          <ConflictRequestsPage user={user} />
+        ) : activeUserPage === "team" ? (
+          <TeamHierarchyPage />
+        ) : (
+          <UserWorkspacePage
+            user={user}
+            page={activeUserPage}
+            onNavigate={setActiveUserPage}
+            onChangePassword={() => setChangingPassword(true)}
+          />
+        )}
       </UserShell>
     );
   }

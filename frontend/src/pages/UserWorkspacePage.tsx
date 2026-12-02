@@ -1,3 +1,4 @@
+/* eslint-disable react-hooks/preserve-manual-memoization */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable no-useless-assignment */
 /* eslint-disable react-hooks/set-state-in-effect */
@@ -7,7 +8,15 @@ import type { AuthUser } from "../types/auth";
 import type { UserPage } from "../components/layout/UserShell";
 import { AdminCalendarPage } from "./AdminCalendarPage";
 type VM = { templateId: string; displayName: string; vmName: string };
-type Stream = { streamId: string; projectId: string; name: string; vms: VM[] };
+type AssignmentLevel = "PRIMARY" | "SECONDARY" | "TERTIARY";
+type Stream = {
+  streamId: string;
+  projectId: string;
+  name: string;
+  vms: VM[];
+  assignmentLevel?: AssignmentLevel | null;
+  assignment_level?: AssignmentLevel | null;
+};
 type Practice = { practiceId: string; name: string; streams: Stream[] };
 type Booking = {
   bookingId: string;
@@ -85,7 +94,7 @@ export function UserWorkspacePage({
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
     try {
-      const [o, b, d] = await Promise.all([
+      const [o, b, d, calendarResponse] = await Promise.all([
         fetch("/api/user/options", { credentials: "include" }),
         fetch("/api/user/bookings", { credentials: "include" }),
         fetch("/api/user/dashboard", { credentials: "include" }),
@@ -96,12 +105,13 @@ export function UserWorkspacePage({
       setOptions(await json(o));
       setBookings((await json(b)).bookings || []);
       setDays((await json(d)).days || []);
+      await json(calendarResponse);
     } catch (e) {
       setMessage(
         e instanceof Error ? e.message : "Unable to load User workspace.",
       );
     }
-  }, [month, page, year]);
+  }, [month, year]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -200,6 +210,39 @@ export function UserWorkspacePage({
         <h1 className="text-2xl font-bold">Profile</h1>
         <p className="mt-3">{user.fullName}</p>
         <p className="text-slate-600">{user.email}</p>
+        <div className="mt-5 space-y-3">
+          <h2 className="text-lg font-bold">
+            My Practice and Stream assignments
+          </h2>
+          {options.practices.length === 0 ? (
+            <p className="rounded border bg-slate-50 p-4 text-slate-600">
+              No Practice and Stream assignment is currently configured.
+            </p>
+          ) : (
+            options.practices.map((practice) => (
+              <div key={practice.practiceId} className="rounded-lg border p-4">
+                <b>{practice.name}</b>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {practice.streams.map((stream) => {
+                    const level =
+                      stream.assignmentLevel ?? stream.assignment_level ?? null;
+                    const label = level
+                      ? `${level.charAt(0)}${level.slice(1).toLowerCase()} member`
+                      : "Default User";
+                    return (
+                      <span
+                        key={stream.streamId}
+                        className="rounded-full bg-blue-50 px-3 py-1 text-sm font-semibold text-blue-800"
+                      >
+                        {stream.name} · {label}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
         <button
           onClick={onChangePassword}
           className="mt-5 rounded bg-blue-700 px-5 py-3 font-bold text-white"
@@ -271,7 +314,11 @@ export function UserWorkspacePage({
                   {p.streams
                     .map(
                       (s) =>
-                        `${s.name} (${s.vms.length} VM${s.vms.length === 1 ? "" : "s"})`,
+                        `${s.name} · ${
+                          (s.assignmentLevel ?? s.assignment_level)
+                            ? `${(s.assignmentLevel ?? s.assignment_level)!.charAt(0)}${(s.assignmentLevel ?? s.assignment_level)!.slice(1).toLowerCase()} member`
+                            : "Default User"
+                        } (${s.vms.length} VM${s.vms.length === 1 ? "" : "s"})`,
                     )
                     .join(", ") || "No active Streams"}
                 </p>
@@ -282,7 +329,13 @@ export function UserWorkspacePage({
       )}
       {page === "bookings" && (
         <section className="mt-6 space-y-3">
-          {bookings.map((b) => (
+          {bookings.length === 0 && !message && (
+              <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
+                <h2 className="text-lg font-bold text-slate-900">No bookings found</h2>
+                <p className="mt-2 text-sm text-slate-600">Bookings created by this account will appear here.</p>
+              </div>
+            )}
+            {bookings.map((b) => (
             <article
               key={b.bookingId}
               className="rounded-xl border bg-white p-5"
@@ -294,7 +347,7 @@ export function UserWorkspacePage({
                     {b.practice.name} · {b.vms.map((v) => v.vmName).join(", ")}
                   </p>
                   <p className="mt-1 text-sm">
-                    {b.startDate} to {b.endDate} ·{" "}
+                    {b.startDate} to {b.endDate} · {" "}
                     {b.fullDay ? "Full day" : `${b.startTime} to ${b.endTime}`}
                   </p>
                 </div>
@@ -481,5 +534,6 @@ export function UserWorkspacePage({
         </div>
       )}
     </>
-  );
+  );  
 }
+

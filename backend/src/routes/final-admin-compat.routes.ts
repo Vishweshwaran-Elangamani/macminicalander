@@ -7,7 +7,7 @@ import {
 } from "../middleware/authentication.js";
 import { UserModel } from "../models/user.model.js";
 import { PracticeModel, StreamModel } from "../models/organization.models.js";
-import { UserAssignmentModel } from "../models/user-workspace.models.js";
+import { ASSIGNMENT_LEVELS, UserAssignmentModel } from "../models/user-workspace.models.js";
 import { createTemporaryPassword } from "../services/temporary-password.service.js";
 import { writeAuditLog } from "../services/audit.service.js";
 
@@ -21,196 +21,213 @@ const strings = (v: unknown) =>
   Array.isArray(v)
     ? v.filter((x): x is string => typeof x === "string" && Boolean(x))
     : [];
+type AssignmentInput = {
+  practiceId: string;
+  streamId: string;
+  assignmentLevel: (typeof ASSIGNMENT_LEVELS)[number] | null;
+};
+function normalizeLevel(value: unknown): AssignmentInput["assignmentLevel"] {
+  if (typeof value !== "string") return null;
+  const normalized = value.toUpperCase();
+  return ASSIGNMENT_LEVELS.includes(normalized as (typeof ASSIGNMENT_LEVELS)[number])
+    ? (normalized as (typeof ASSIGNMENT_LEVELS)[number])
+    : null;
+}
 function extract(body: any) {
-  const rows = [
-    ...(Array.isArray(body.assignments) ? body.assignments : []),
-    ...(Array.isArray(body.assignedAccess) ? body.assignedAccess : []),
-    ...(Array.isArray(body.assigned_access) ? body.assigned_access : []),
-    ...(Array.isArray(body.practiceStreamAssignments)
-      ? body.practiceStreamAssignments
-      : []),
-    ...(Array.isArray(body.practice_stream_assignments)
-      ? body.practice_stream_assignments
-      : []),
-  ];
-  const practiceIds = [
-    ...new Set([
-      ...strings(body.practiceIds),
-      ...strings(body.practice_ids),
-      ...rows
-        .map(
-          (row: any) =>
-            row.practiceId ?? row.practice_id ?? row.practice?.practiceId ?? "",
-        )
-        .filter(Boolean),
-    ]),
-  ];
-  const streamIds = [
-    ...new Set([
-      ...strings(body.streamIds),
-      ...strings(body.stream_ids),
-      ...strings(body.fabricIds),
-      ...strings(body.fabric_ids),
-      ...rows
-        .flatMap((row: any) => [
-          row.streamId ??
-            row.stream_id ??
-            row.fabricId ??
-            row.fabric_id ??
-            row.stream?.streamId ??
-            "",
-          ...strings(row.streamIds),
-          ...strings(row.stream_ids),
-          ...strings(row.fabricIds),
-          ...strings(row.fabric_ids),
-        ])
-        .filter(Boolean),
-    ]),
-  ];
-  return { practiceIds, streamIds };
+  const supplied =
+    (Array.isArray(body.assignments) && body.assignments) ||
+    (Array.isArray(body.assignedAccess) && body.assignedAccess) ||
+    (Array.isArray(body.assigned_access) && body.assigned_access) ||
+    (Array.isArray(body.practiceStreamAssignments) && body.practiceStreamAssignments) ||
+    (Array.isArray(body.practice_stream_assignments) && body.practice_stream_assignments) ||
+    null;
+  let assignments: AssignmentInput[];
+  if (supplied) {
+    assignments = supplied.map((row: any) => ({
+      practiceId: String(row.practiceId ?? row.practice_id ?? row.practice?.practiceId ?? ""),
+      streamId: String(row.streamId ?? row.stream_id ?? row.fabricId ?? row.fabric_id ?? row.stream?.streamId ?? ""),
+      assignmentLevel: normalizeLevel(row.assignmentLevel ?? row.assignment_level ?? row.level),
+    }));
+  } else {
+    const practiceIds = [...strings(body.practiceIds), ...strings(body.practice_ids)];
+    const streamIds = [...strings(body.streamIds), ...strings(body.stream_ids), ...strings(body.fabricIds), ...strings(body.fabric_ids)];
+    assignments = streamIds.map((streamId, index) => ({
+      practiceId: practiceIds[index] ?? practiceIds[0] ?? "",
+      streamId,
+      assignmentLevel: null,
+    }));
+  }
+  const deduplicated = new Map<string, AssignmentInput>();
+  for (const assignment of assignments) {
+    if (assignment.practiceId && assignment.streamId) {
+      deduplicated.set(`${assignment.practiceId}:${assignment.streamId}`, assignment);
+    }
+  }
+  assignments = [...deduplicated.values()];
+  return {
+    assignments,
+    practiceIds: [...new Set(assignments.map((item) => item.practiceId))],
+    streamIds: [...new Set(assignments.map((item) => item.streamId))],
+    supplied: supplied !== null,
+  };
+}
+async function validate(assignments: AssignmentInput[]) {
+  if (!assignments.length) throw new Error("Selected Practice and Stream assignment is required.");
+  const practiceIds = [...new Set(assignments.map((item) => item.practiceId))];
+  const streamIds = [...new Set(assignments.map((item) => item.streamId))];
+  const [practices, streams] = await Promise.all([
+    PracticeModel.find({ practiceId: { $in: practiceIds }, status: "ACTIVE" }).lean(),
+    StreamModel.find({ streamId: { $in: streamIds }, status: "ACTIVE" }).lean(),
+  ]);
+  if (practices.length !== practiceIds.length) throw new Error("Selected Practice is invalid or inactive.");
+  const streamMap = new Map(streams.map((stream: any) => [stream.streamId, stream]));
+  for (const assignment of assignments) {
+    const stream: any = streamMap.get(assignment.streamId);
+    if (!stream || stream.practiceId !== assignment.practiceId) {
+      throw new Error("Selected Stream is invalid, inactive, or outside the selected Practice.");
+    }
+  }
 }
 
-async function validate(practiceIds: string[], streamIds: string[]) {
-  const [practices, streams] = await Promise.all([
-    PracticeModel.find({
-      practiceId: { $in: practiceIds },
-      status: "ACTIVE",
-    }).lean(),
-    StreamModel.find({
-      streamId: { $in: streamIds },
-      practiceId: { $in: practiceIds },
-      status: "ACTIVE",
-    }).lean(),
-  ]);
-  if (practices.length !== practiceIds.length)
-    throw new Error("Selected Practice is invalid or inactive.");
-  if (streams.length !== streamIds.length)
-    throw new Error(
-      "Selected Stream is invalid, inactive, or not part of the selected Practice.",
-    );
-  return { practices, streams };
-}
-async function saveAssignment(
+async function validateUniqueClassifiedMembers(
   userId: string,
-  p: string[],
-  s: string[],
-  by: string,
+  assignments: AssignmentInput[],
 ) {
-  await validate(p, s);
+  const classified = assignments.filter(
+    (item) => item.assignmentLevel !== null,
+  );
+  if (!classified.length) return;
+
+  /*
+   * Classification uniqueness is scoped to
+   * Practice + Stream + Level, never to the User globally.
+   * The same User may therefore be PRIMARY in multiple Streams.
+   */
+  const documents = await UserAssignmentModel.find({
+    userId: { $ne: userId },
+    assignments: {
+      $elemMatch: {
+        $or: classified.map((item) => ({
+          practiceId: item.practiceId,
+          streamId: item.streamId,
+          assignmentLevel: item.assignmentLevel,
+        })),
+      },
+    },
+  }).lean();
+
+  for (const requested of classified) {
+    for (const document of documents as any[]) {
+      const existing = storedAssignments(document).find(
+        (item) =>
+          item.practiceId === requested.practiceId &&
+          item.streamId === requested.streamId &&
+          item.assignmentLevel === requested.assignmentLevel,
+      );
+      if (!existing) continue;
+
+      const existingUser = await UserModel.findOne(
+        { userId: document.userId },
+        { fullName: 1, email: 1 },
+      ).lean();
+      const level = String(requested.assignmentLevel);
+      throw new Error(
+        `${level.charAt(0)}${level.slice(1).toLowerCase()} member is already assigned ` +
+          `for this Practice and Stream` +
+          (existingUser
+            ? ` to ${existingUser.fullName} (${existingUser.email}).`
+            : "."),
+      );
+    }
+  }
+}
+
+async function saveAssignment(userId: string, assignments: AssignmentInput[], updatedBy: string) {
+  await validate(assignments);
+  await validateUniqueClassifiedMembers(userId, assignments);
+  const practiceIds = [...new Set(assignments.map((item) => item.practiceId))];
+  const streamIds = [...new Set(assignments.map((item) => item.streamId))];
   return UserAssignmentModel.findOneAndUpdate(
     { userId },
-    {
-      $set: { practiceIds: p, streamIds: s, updatedBy: by },
-      $setOnInsert: { assignmentId: randomUUID() },
-    },
-    { upsert: true, new: true },
+    { $set: { practiceIds, streamIds, assignments, updatedBy }, $setOnInsert: { assignmentId: randomUUID() } },
+    { upsert: true, new: true, runValidators: true },
   );
 }
-async function users() {
-  const us = await UserModel.find({ role: "USER" })
-    .sort({ fullName: 1 })
-    .lean();
-  const as = await UserAssignmentModel.find({
-    userId: { $in: us.map((u: any) => u.userId) },
-  }).lean();
-  const ps = await PracticeModel.find({
-    practiceId: {
-      $in: [...new Set(as.flatMap((a: any) => a.practiceIds ?? []))],
-    },
-  }).lean();
-  const ss = await StreamModel.find({
-    streamId: { $in: [...new Set(as.flatMap((a: any) => a.streamIds ?? []))] },
-  }).lean();
-  const am = new Map(as.map((a: any) => [a.userId, a])),
-    pm = new Map(ps.map((p: any) => [p.practiceId, p])),
-    sm = new Map(ss.map((s: any) => [s.streamId, s]));
-  return us.map((u: any) => {
-    const a: any = am.get(u.userId);
-    const pids = a?.practiceIds ?? [],
-      sids = a?.streamIds ?? [];
-    const rows = sids
-      .map((sid: string) => {
-        const s: any = sm.get(sid),
-          p: any = s ? pm.get(s.practiceId) : null;
-        if (!s || !p) return null;
-        return {
-          practiceId: p.practiceId,
-          practice_id: p.practiceId,
-          practiceName: p.name,
-          practice_name: p.name,
-          streamId: s.streamId,
-          stream_id: s.streamId,
-          fabricId: s.streamId,
-          fabric_id: s.streamId,
-          streamName: s.name,
-          stream_name: s.name,
-          name: s.name,
-          practice: { practiceId: p.practiceId, name: p.name },
-          stream: { streamId: s.streamId, name: s.name },
-        };
-      })
-      .filter(Boolean);
-    const pRows = rows.map((r: any) => ({
-      practiceId: r.practiceId,
-      practice_id: r.practiceId,
-      name: r.practiceName,
-      practiceName: r.practiceName,
-      practice_name: r.practiceName,
+function storedAssignments(document: any): AssignmentInput[] {
+  if (Array.isArray(document?.assignments) && document.assignments.length) {
+    return document.assignments.map((item: any) => ({
+      practiceId: String(item.practiceId ?? ""),
+      streamId: String(item.streamId ?? ""),
+      assignmentLevel: normalizeLevel(item.assignmentLevel),
     }));
-    const sRows = rows.map((r: any) => ({
-      streamId: r.streamId,
-      stream_id: r.streamId,
-      fabricId: r.streamId,
-      fabric_id: r.streamId,
-      practiceId: r.practiceId,
-      practice_id: r.practiceId,
-      name: r.streamName,
-      streamName: r.streamName,
-      stream_name: r.streamName,
+  }
+  return (document?.streamIds ?? []).map((streamId: string, index: number) => ({
+    practiceId: document?.practiceIds?.[index] ?? document?.practiceIds?.[0] ?? "",
+    streamId,
+    assignmentLevel: null,
+  }));
+}
+async function users() {
+  const userRows = await UserModel.find({ role: "USER" }).sort({ fullName: 1 }).lean();
+  const assignmentDocs = await UserAssignmentModel.find({ userId: { $in: userRows.map((user: any) => user.userId) } }).lean();
+  const allAssignments = assignmentDocs.flatMap(storedAssignments);
+  const [practices, streams] = await Promise.all([
+    PracticeModel.find({ practiceId: { $in: [...new Set(allAssignments.map((item) => item.practiceId))] } }).lean(),
+    StreamModel.find({ streamId: { $in: [...new Set(allAssignments.map((item) => item.streamId))] } }).lean(),
+  ]);
+  const assignmentMap = new Map(assignmentDocs.map((doc: any) => [doc.userId, doc]));
+  const practiceMap = new Map(practices.map((practice: any) => [practice.practiceId, practice]));
+  const streamMap = new Map(streams.map((stream: any) => [stream.streamId, stream]));
+  return userRows.map((user: any) => {
+    const saved = storedAssignments(assignmentMap.get(user.userId));
+    const rows = saved.map((assignment) => {
+      const stream: any = streamMap.get(assignment.streamId);
+      const practice: any = practiceMap.get(assignment.practiceId || stream?.practiceId);
+      if (!stream || !practice) return null;
+      return {
+        practiceId: practice.practiceId, practice_id: practice.practiceId,
+        practiceName: practice.name, practice_name: practice.name,
+        streamId: stream.streamId, stream_id: stream.streamId,
+        fabricId: stream.streamId, fabric_id: stream.streamId,
+        streamName: stream.name, stream_name: stream.name, name: stream.name,
+        assignmentLevel: assignment.assignmentLevel,
+        assignment_level: assignment.assignmentLevel,
+        level: assignment.assignmentLevel,
+        practice: { practiceId: practice.practiceId, name: practice.name },
+        stream: { streamId: stream.streamId, name: stream.name },
+      };
+    }).filter(Boolean) as any[];
+    const practiceIds = [...new Set(rows.map((row) => row.practiceId))];
+    const streamIds = [...new Set(rows.map((row) => row.streamId))];
+    const practiceRows = [...new Map(rows.map((row) => [row.practiceId, {
+      practiceId: row.practiceId, practice_id: row.practiceId, name: row.practiceName,
+      practiceName: row.practiceName, practice_name: row.practiceName,
+    }])).values()];
+    const streamRows = rows.map((row) => ({
+      streamId: row.streamId, stream_id: row.streamId, fabricId: row.streamId, fabric_id: row.streamId,
+      practiceId: row.practiceId, practice_id: row.practiceId, name: row.streamName,
+      streamName: row.streamName, stream_name: row.streamName,
+      assignmentLevel: row.assignmentLevel, assignment_level: row.assignmentLevel, level: row.assignmentLevel,
     }));
     return {
-      userId: u.userId,
-      user_id: u.userId,
-      fullName: u.fullName,
-      full_name: u.fullName,
-      email: u.email,
-      role: u.role,
-      status: u.status,
-      mustChangePassword: u.mustChangePassword,
-      must_change_password: u.mustChangePassword,
-      practiceIds: pids,
-      practice_ids: pids,
-      streamIds: sids,
-      stream_ids: sids,
-      fabricIds: sids,
-      fabric_ids: sids,
-      assignments: rows,
-      assignedAccess: rows,
-      assigned_access: rows,
-      practiceStreamAssignments: rows,
-      practice_stream_assignments: rows,
-      practices: pRows,
-      assignedPractices: pRows,
-      assigned_practices: pRows,
-      streams: sRows,
-      fabrics: sRows,
-      assignedStreams: sRows,
-      assigned_streams: sRows,
-      assignedFabrics: sRows,
-      assigned_fabrics: sRows,
-      practiceNames: pRows.map((x: any) => x.name),
-      practice_names: pRows.map((x: any) => x.name),
-      streamNames: sRows.map((x: any) => x.name),
-      stream_names: sRows.map((x: any) => x.name),
-      fabricNames: sRows.map((x: any) => x.name),
-      fabric_names: sRows.map((x: any) => x.name),
-      createdAt: u.createdAt,
-      created_at: u.createdAt,
-      updatedAt: u.updatedAt,
-      updated_at: u.updatedAt,
+      userId: user.userId, user_id: user.userId, fullName: user.fullName, full_name: user.fullName,
+      email: user.email, role: user.role, status: user.status,
+      mustChangePassword: user.mustChangePassword, must_change_password: user.mustChangePassword,
+      practiceIds, practice_ids: practiceIds, streamIds, stream_ids: streamIds,
+      fabricIds: streamIds, fabric_ids: streamIds,
+      assignments: rows, assignedAccess: rows, assigned_access: rows,
+      practiceStreamAssignments: rows, practice_stream_assignments: rows,
+      practices: practiceRows, assignedPractices: practiceRows, assigned_practices: practiceRows,
+      streams: streamRows, fabrics: streamRows, assignedStreams: streamRows, assigned_streams: streamRows,
+      assignedFabrics: streamRows, assigned_fabrics: streamRows,
+      practiceNames: practiceRows.map((row: any) => row.name), practice_names: practiceRows.map((row: any) => row.name),
+      streamNames: streamRows.map((row: any) => row.name), stream_names: streamRows.map((row: any) => row.name),
+      fabricNames: streamRows.map((row: any) => row.name), fabric_names: streamRows.map((row: any) => row.name),
+      createdAt: user.createdAt, created_at: user.createdAt, updatedAt: user.updatedAt, updated_at: user.updatedAt,
     };
   });
 }
+
 async function log(
   r: Response,
   action: string,
@@ -268,7 +285,7 @@ finalAdminCompatRouter.post("/completion/users", async (q, r, n) => {
       });
       return;
     }
-    await validate(selected.practiceIds, selected.streamIds);
+    await validate(selected.assignments);
     if (await UserModel.exists({ email })) {
       r.status(409).json({ detail: "Account already exists." });
       return;
@@ -285,8 +302,7 @@ finalAdminCompatRouter.post("/completion/users", async (q, r, n) => {
     });
     await saveAssignment(
       u.userId,
-      selected.practiceIds,
-      selected.streamIds,
+      selected.assignments,
       actor(r).userId,
     );
     await log(r, "USER_CREATED", u.userId);
@@ -298,7 +314,10 @@ finalAdminCompatRouter.post("/completion/users", async (q, r, n) => {
       temporary_password: pass,
     });
   } catch (e: any) {
-    if (e?.message?.startsWith("Selected")) {
+    if (
+      e?.message?.startsWith("Selected") ||
+      e?.message?.includes("member is already assigned")
+    ) {
       r.status(422).json({ detail: e.message });
       return;
     }
@@ -317,8 +336,8 @@ async function update(q: any, r: Response, n: any) {
     if (fullName) user.fullName = String(fullName);
     if (b.email) user.email = String(b.email).toLowerCase();
     const selected = extract(b);
-    if (selected.practiceIds.length || selected.streamIds.length) {
-      if (!selected.practiceIds.length || !selected.streamIds.length) {
+    if (selected.supplied || selected.assignments.length) {
+      if (!selected.assignments.length) {
         r.status(422).json({
           detail: "Practice and Stream must be supplied together.",
         });
@@ -326,8 +345,7 @@ async function update(q: any, r: Response, n: any) {
       }
       await saveAssignment(
         user.userId,
-        selected.practiceIds,
-        selected.streamIds,
+        selected.assignments,
         actor(r).userId,
       );
     }
@@ -336,7 +354,10 @@ async function update(q: any, r: Response, n: any) {
     const out = (await users()).find((x: any) => x.userId === user.userId);
     r.json({ message: "User updated successfully.", ...responseUser(out) });
   } catch (e: any) {
-    if (e?.message?.startsWith("Selected")) {
+    if (
+      e?.message?.startsWith("Selected") ||
+      e?.message?.includes("member is already assigned")
+    ) {
       r.status(422).json({ detail: e.message });
       return;
     }
@@ -601,3 +622,5 @@ finalAdminCompatRouter.post("/streams/:id/activate", (q, r, n) =>
 finalAdminCompatRouter.post("/streams/:id/reactivate", (q, r, n) =>
   streamStatus(q, r, n, "ACTIVE", "activated"),
 );
+
+

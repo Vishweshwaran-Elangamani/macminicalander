@@ -325,27 +325,42 @@ adminUiCompatRouter.get("/full-calendar", async (request, response, next) => {
         ? request.query.month.padStart(2, "0")
         : "";
 
-    const prefix = year && month ? `${year}-${month}` : "";
+    const selectedYear = Number(year);
+    const selectedMonth = Number(month);
+    const displayStart =
+      Number.isInteger(selectedYear) && Number.isInteger(selectedMonth)
+        ? [
+            selectedYear,
+            String(selectedMonth).padStart(2, "0"),
+            "01",
+          ].join("-")
+        : "";
+    const nextMonthDaySeven = displayStart
+      ? new Date(selectedYear, selectedMonth, 7)
+      : null;
+    const displayEnd = nextMonthDaySeven
+      ? [
+          nextMonthDaySeven.getFullYear(),
+          String(nextMonthDaySeven.getMonth() + 1).padStart(2, "0"),
+          String(nextMonthDaySeven.getDate()).padStart(2, "0"),
+        ].join("-")
+      : "";
 
     const filter: Record<string, unknown> = {
       status: {
-        $in: ["CONFIRMED", "ADMIN_TEAM", "ADMIN_BOOKING"],
+        $in: [
+          "CONFIRMED",
+          "ADMIN_TEAM",
+          "ADMIN_BOOKING",
+          "OVERRIDDEN",
+          "REMOVED_BLOCKED",
+        ],
       },
     };
 
-    if (prefix) {
-      filter.$or = [
-        {
-          startDate: {
-            $regex: `^${prefix}`,
-          },
-        },
-        {
-          endDate: {
-            $regex: `^${prefix}`,
-          },
-        },
-      ];
+    if (displayStart && displayEnd) {
+      filter.startDate = { $lte: displayEnd };
+      filter.endDate = { $gte: displayStart };
     }
 
     const reservations = await ReservationModel.find(filter)
@@ -458,27 +473,535 @@ adminUiCompatRouter.post(
   },
 );
 
+type TerraformVm = {
+  name: string;
+  resourceType: string;
+  resourceName: string;
+  sourceFile: string;
+};
+
+type UnresolvedTerraformVm = {
+  resourceType: string;
+  resourceName: string;
+  sourceFile: string;
+  expression: string | null;
+};
+
+function extractTerraformVmNames(
+  content: string,
+  sourceFile: string,
+): {
+  detected: TerraformVm[];
+  unresolved: UnresolvedTerraformVm[];
+} {
+  const detected: TerraformVm[] = [];
+  const unresolved: UnresolvedTerraformVm[] = [];
+
+  /*
+   * Find Terraform resource declarations while tolerating
+   * nested blocks such as connection, provisioner, and network.
+   */
+  const resourceStart = /resource\s+"([^"]+)"\s+"([^"]+)"\s*\{/g;
+
+  let resourceMatch: RegExpExecArray | null;
+
+  while ((resourceMatch = resourceStart.exec(content)) !== null) {
+    const resourceType = resourceMatch[1] || "";
+
+    const resourceName = resourceMatch[2] || "";
+
+    const isVmResource =
+      /multipass|virtual_machine|virtualmachine|vm_instance|instance/i.test(
+        resourceType,
+      );
+
+    if (!isVmResource) {
+      continue;
+    }
+
+    const blockStart = resourceStart.lastIndex;
+
+    let cursor = blockStart;
+    let depth = 1;
+
+    while (cursor < content.length && depth > 0) {
+      const character = content[cursor];
+
+      if (character === "{") {
+        depth += 1;
+      } else if (character === "}") {
+        depth -= 1;
+      }
+
+      cursor += 1;
+    }
+
+    const block = content.slice(blockStart, Math.max(blockStart, cursor - 1));
+
+    const literalMatch = block.match(
+      /^\s*(?:name|vm_name|instance_name)\s*=\s*"([^"]+)"\s*$/m,
+    );
+
+    if (literalMatch?.[1]) {
+      detected.push({
+        name: literalMatch[1],
+        resourceType,
+        resourceName,
+        sourceFile,
+      });
+
+      continue;
+    }
+
+    const expressionMatch = block.match(
+      /^\s*(?:name|vm_name|instance_name)\s*=\s*(.+?)\s*$/m,
+    );
+
+    unresolved.push({
+      resourceType,
+      resourceName,
+      sourceFile,
+      expression: expressionMatch?.[1]?.trim() || null,
+    });
+  }
+
+  return {
+    detected,
+    unresolved,
+  };
+}
+
+const hiddenFolderNames = new Set([
+  ".git",
+  ".idea",
+  ".vscode",
+  ".cache",
+  ".npm",
+  ".ssh",
+  "node_modules",
+  "dist",
+  "build",
+  "coverage",
+  "logs",
+  "tmp",
+  "temp",
+  "Library",
+]);
+
+function shouldHideFolder(folderName: string): boolean {
+  return (
+    folderName.startsWith(".") ||
+    hiddenFolderNames.has(folderName) ||
+    folderName === "macmini-fabric-control-mern" ||
+    folderName.startsWith("macmini-fabric-control-mern-safe-")
+  );
+}
+
+async function containsTerraformFile(
+  folderPath: string,
+  depth = 0,
+): Promise<boolean> {
+  const maximumDepth = 8;
+
+  if (depth > maximumDepth) {
+    return false;
+  }
+
+  let entries;
+
+  try {
+    entries = await fs.readdir(folderPath, {
+      withFileTypes: true,
+    });
+  } catch {
+    return false;
+  }
+
+  /*
+   * Avoid an unbounded scan if a directory contains an
+   * unusually large number of generated entries.
+   */
+  const inspectedEntries = entries.slice(0, 500);
+
+  if (
+    inspectedEntries.some(
+      (entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".tf"),
+    )
+  ) {
+    return true;
+  }
+
+  for (const entry of inspectedEntries) {
+    if (!entry.isDirectory() || shouldHideFolder(entry.name)) {
+      continue;
+    }
+
+    const childPath = path.join(folderPath, entry.name);
+
+    if (await containsTerraformFile(childPath, depth + 1)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+async function terraformDirectories(folderPath: string) {
+  const entries = await fs.readdir(folderPath, {
+    withFileTypes: true,
+  });
+
+  const candidates = entries.filter(
+    (entry) => entry.isDirectory() && !shouldHideFolder(entry.name),
+  );
+
+  const results = await Promise.all(
+    candidates.map(async (entry) => {
+      const entryPath = path.join(folderPath, entry.name);
+
+      const containsTerraform = await containsTerraformFile(entryPath);
+
+      if (!containsTerraform) {
+        return null;
+      }
+
+      return {
+        name: entry.name,
+        label: entry.name,
+        path: entryPath,
+        type: "directory",
+        readable: true,
+        hidden: false,
+        isDirectory: true,
+        is_directory: true,
+      };
+    }),
+  );
+
+  return results
+    .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+    .sort((left, right) => left.name.localeCompare(right.name));
+}
+
+type TerraformRootFolder = {
+  name: string;
+  label: string;
+  path: string;
+  terraformFiles: string[];
+  detectedVmNames: TerraformVm[];
+  unresolvedVmNames: UnresolvedTerraformVm[];
+};
+
+async function inspectTerraformVmFolder(
+  folderPath: string,
+): Promise<TerraformRootFolder | null> {
+  let entries;
+
+  try {
+    entries = await fs.readdir(folderPath, {
+      withFileTypes: true,
+    });
+  } catch {
+    return null;
+  }
+
+  /*
+   * Only inspect .tf files directly inside this folder.
+   * Terraform runs the folder as one module.
+   */
+  const terraformEntries = entries.filter(
+    (entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".tf"),
+  );
+
+  if (terraformEntries.length === 0) {
+    return null;
+  }
+
+  const detectedVmNames: TerraformVm[] = [];
+
+  const unresolvedVmNames: UnresolvedTerraformVm[] = [];
+
+  for (const terraformEntry of terraformEntries) {
+    try {
+      const filePath = path.join(folderPath, terraformEntry.name);
+
+      const content = await fs.readFile(filePath, "utf-8");
+
+      const result = extractTerraformVmNames(content, terraformEntry.name);
+
+      detectedVmNames.push(...result.detected);
+
+      unresolvedVmNames.push(...result.unresolved);
+    } catch {
+      /*
+       * One unreadable file should not break the complete
+       * Mac Mini folder search.
+       */
+    }
+  }
+
+  /*
+   * A generic Terraform folder without a VM resource is not
+   * shown in the Approved VM browser.
+   */
+  if (detectedVmNames.length === 0 && unresolvedVmNames.length === 0) {
+    return null;
+  }
+
+  const uniqueDetectedVmNames = Array.from(
+    new Map(
+      detectedVmNames.map((item) => [
+        `${item.name}|${item.sourceFile}|${item.resourceName}`,
+        item,
+      ]),
+    ).values(),
+  );
+
+  return {
+    name: path.basename(folderPath),
+    label: path.basename(folderPath),
+    path: folderPath,
+    terraformFiles: terraformEntries
+      .map((entry) => entry.name)
+      .sort((left, right) => left.localeCompare(right)),
+    detectedVmNames: uniqueDetectedVmNames,
+    unresolvedVmNames,
+  };
+}
+
+async function discoverTerraformVmFolders(
+  searchRoot: string,
+  maximumDepth = 8,
+): Promise<TerraformRootFolder[]> {
+  const discovered: TerraformRootFolder[] = [];
+
+  async function visit(folderPath: string, depth: number): Promise<void> {
+    if (depth > maximumDepth) {
+      return;
+    }
+
+    const current = await inspectTerraformVmFolder(folderPath);
+
+    if (current) {
+      discovered.push(current);
+
+      /*
+       * This folder is already a complete Terraform module.
+       * Do not present its internal folders as unrelated roots.
+       */
+      return;
+    }
+
+    let entries;
+
+    try {
+      entries = await fs.readdir(folderPath, {
+        withFileTypes: true,
+      });
+    } catch {
+      return;
+    }
+
+    const childFolders = entries.filter(
+      (entry) => entry.isDirectory() && !shouldHideFolder(entry.name),
+    );
+
+    for (const child of childFolders) {
+      await visit(path.join(folderPath, child.name), depth + 1);
+    }
+  }
+
+  await visit(searchRoot, 0);
+
+  return discovered.sort((left, right) => left.path.localeCompare(right.path));
+}
+
+type ApprovedVmTerraformFolder = {
+  name: string;
+  label: string;
+  path: string;
+  terraformFiles: string[];
+  detectedVmNames: TerraformVm[];
+  unresolvedVmNames: UnresolvedTerraformVm[];
+};
+
+function shouldSkipTerraformSearchFolder(folderName: string): boolean {
+  const skippedNames = new Set([
+    ".git",
+    ".idea",
+    ".vscode",
+    ".cache",
+    ".npm",
+    ".ssh",
+    "node_modules",
+    "dist",
+    "build",
+    "coverage",
+    "logs",
+    "tmp",
+    "temp",
+    "Library",
+  ]);
+
+  return (
+    folderName.startsWith(".") ||
+    skippedNames.has(folderName) ||
+    folderName === "macmini-fabric-control-mern" ||
+    folderName.startsWith("macmini-fabric-control-mern-safe-")
+  );
+}
+
+async function inspectApprovedVmTerraformFolder(
+  folderPath: string,
+): Promise<ApprovedVmTerraformFolder | null> {
+  let entries;
+
+  try {
+    entries = await fs.readdir(folderPath, {
+      withFileTypes: true,
+    });
+  } catch {
+    return null;
+  }
+
+  const terraformEntries = entries
+    .filter(
+      (entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".tf"),
+    )
+    .sort((left, right) => left.name.localeCompare(right.name));
+
+  /*
+   * Only exact Terraform working folders are returned.
+   * Parent directories such as Documents and Downloads are
+   * not returned unless they directly contain .tf files.
+   */
+  if (terraformEntries.length === 0) {
+    return null;
+  }
+
+  const detectedVmNames: TerraformVm[] = [];
+
+  const unresolvedVmNames: UnresolvedTerraformVm[] = [];
+
+  for (const terraformEntry of terraformEntries) {
+    try {
+      const terraformPath = path.join(folderPath, terraformEntry.name);
+
+      const content = await fs.readFile(terraformPath, "utf-8");
+
+      const parsed = extractTerraformVmNames(content, terraformEntry.name);
+
+      detectedVmNames.push(...parsed.detected);
+
+      unresolvedVmNames.push(...parsed.unresolved);
+    } catch {
+      /*
+       * One unreadable Terraform file should not break
+       * discovery of all other Mac Mini folders.
+       */
+    }
+  }
+
+  /*
+   * Approved VM browsing should show only folders containing a
+   * recognized VM resource. Generic Terraform modules without
+   * a VM resource are excluded.
+   */
+  if (detectedVmNames.length === 0 && unresolvedVmNames.length === 0) {
+    return null;
+  }
+
+  const uniqueDetectedVmNames = Array.from(
+    new Map(
+      detectedVmNames.map((item) => [
+        [item.name, item.resourceType, item.resourceName, item.sourceFile].join(
+          "|",
+        ),
+        item,
+      ]),
+    ).values(),
+  );
+
+  return {
+    name: path.basename(folderPath),
+
+    label: path.basename(folderPath),
+
+    path: folderPath,
+
+    terraformFiles: terraformEntries.map((entry) => entry.name),
+
+    detectedVmNames: uniqueDetectedVmNames,
+
+    unresolvedVmNames,
+  };
+}
+
+async function discoverApprovedVmTerraformFolders(
+  searchRoot: string,
+  maximumDepth = 10,
+): Promise<ApprovedVmTerraformFolder[]> {
+  const discovered: ApprovedVmTerraformFolder[] = [];
+
+  async function visit(folderPath: string, depth: number): Promise<void> {
+    if (depth > maximumDepth) {
+      return;
+    }
+
+    const exactFolder = await inspectApprovedVmTerraformFolder(folderPath);
+
+    if (exactFolder) {
+      discovered.push(exactFolder);
+
+      /*
+       * This folder is already the Terraform working module.
+       * Do not return parent directories as selectable results.
+       */
+      return;
+    }
+
+    let entries;
+
+    try {
+      entries = await fs.readdir(folderPath, {
+        withFileTypes: true,
+      });
+    } catch {
+      return;
+    }
+
+    const children = entries.filter(
+      (entry) =>
+        entry.isDirectory() && !shouldSkipTerraformSearchFolder(entry.name),
+    );
+
+    for (const child of children) {
+      await visit(path.join(folderPath, child.name), depth + 1);
+    }
+  }
+
+  await visit(searchRoot, 0);
+
+  /*
+   * Remove duplicate paths.
+   */
+  return Array.from(
+    new Map(discovered.map((folder) => [folder.path, folder])).values(),
+  ).sort((left, right) => left.path.localeCompare(right.path));
+}
+
 adminUiCompatRouter.get(
   "/macmini-folders/roots",
-  async (_request, response) => {
-    response.json({
-      roots: [
-        {
-          path: "/Users/Superadmin",
+  async (_request, response, next) => {
+    try {
+      const roots = await discoverApprovedVmTerraformFolders(allowedFolderRoot);
 
-          name: "Superadmin Home",
-
-          label: "Superadmin Home",
-        },
-        {
-          path: "/Users/Superadmin/macmini-fabric-control-mern",
-
-          name: "Fabric Control MERN",
-
-          label: "Fabric Control MERN",
-        },
-      ],
-    });
+      response.json({
+        roots,
+      });
+    } catch (error) {
+      next(error);
+    }
   },
 );
 
@@ -508,24 +1031,69 @@ adminUiCompatRouter.get(
         withFileTypes: true,
       });
 
-      const folders = entries
-        .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
+      const directories = await terraformDirectories(resolved);
+
+      const files = entries
+        .filter((entry) => entry.isFile())
         .map((entry) => ({
           name: entry.name,
-
           path: path.join(resolved, entry.name),
-
-          type: "directory",
-
-          isDirectory: true,
-
-          is_directory: true,
+          type: "file",
+          readable: true,
+          hidden: entry.name.startsWith("."),
+          isDirectory: false,
+          is_directory: false,
         }))
         .sort((left, right) => left.name.localeCompare(right.name));
 
+      const terraformEntries = files.filter((entry) =>
+        entry.name.toLowerCase().endsWith(".tf"),
+      );
+
+      const terraformFiles = terraformEntries.map((entry) => entry.name);
+
+      const stateEntry = files.find(
+        (entry) =>
+          entry.name === "terraform.tfstate" || entry.name.endsWith(".tfstate"),
+      );
+
+      const detectedVmNames: TerraformVm[] = [];
+
+      const unresolvedVmNames: UnresolvedTerraformVm[] = [];
+
+      for (const terraformEntry of terraformEntries) {
+        try {
+          const content = await fs.readFile(terraformEntry.path, "utf-8");
+
+          const result = extractTerraformVmNames(content, terraformEntry.name);
+
+          detectedVmNames.push(...result.detected);
+
+          unresolvedVmNames.push(...result.unresolved);
+        } catch {
+          /*
+           * Keep the file visible in the browser even when
+           * one file cannot be parsed.
+           */
+        }
+      }
+
+      const uniqueDetectedVmNames = Array.from(
+        new Map(
+          detectedVmNames.map((item) => [
+            `${item.name}|${item.sourceFile}|${item.resourceName}`,
+            item,
+          ]),
+        ).values(),
+      );
+
+      const containsTerraformConfiguration = terraformFiles.length > 0;
+
+      const selectable =
+        containsTerraformConfiguration && uniqueDetectedVmNames.length > 0;
+
       response.json({
         currentPath: resolved,
-
         current_path: resolved,
 
         parentPath:
@@ -534,8 +1102,31 @@ adminUiCompatRouter.get(
         parent_path:
           resolved === allowedFolderRoot ? null : path.dirname(resolved),
 
-        folders,
-        entries: folders,
+        directories,
+        folders: directories,
+
+        files,
+
+        entries: [...directories, ...files],
+
+        terraformFiles,
+        terraform_files: terraformFiles,
+
+        terraformStatePath: stateEntry?.path ?? null,
+
+        terraform_state_path: stateEntry?.path ?? null,
+
+        containsTerraformConfiguration,
+        contains_terraform_configuration: containsTerraformConfiguration,
+
+        selectable,
+
+        detectedVmNames: uniqueDetectedVmNames,
+
+        detected_vm_names: uniqueDetectedVmNames,
+
+        unresolvedVmNames,
+        unresolved_vm_names: unresolvedVmNames,
       });
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
@@ -543,6 +1134,14 @@ adminUiCompatRouter.get(
       if (code === "ENOENT" || code === "ENOTDIR") {
         response.status(404).json({
           detail: "Folder was not found.",
+        });
+
+        return;
+      }
+
+      if (code === "EACCES") {
+        response.status(403).json({
+          detail: "The Mac Mini folder is not readable.",
         });
 
         return;

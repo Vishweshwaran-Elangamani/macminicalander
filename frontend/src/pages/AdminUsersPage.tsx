@@ -29,6 +29,8 @@ type AssignmentOption = {
   streams: Stream[];
 };
 
+type AssignmentLevel = "PRIMARY" | "SECONDARY" | "TERTIARY";
+
 type UserVmAccess = {
   templateId: string;
   displayName: string;
@@ -55,6 +57,7 @@ type UserStream = {
   practiceName: string;
   name: string;
   vms: UserVmAccess[];
+  assignmentLevel: AssignmentLevel | null;
 };
 
 type UserRecord = {
@@ -77,6 +80,7 @@ type UserAssignment = {
   practiceName: string;
   streamId: string;
   streamName: string;
+  assignmentLevel: AssignmentLevel | null;
 };
 
 type DialogMode =
@@ -231,7 +235,11 @@ function normalizeUserRecord(value: unknown): UserRecord {
       const name =
         recordString(row, "streamName", "stream_name", "name") ||
         recordString(stream, "name");
-      return { streamId, practiceId, practiceName, name, vms: [] };
+      const rawLevel = recordString(row, "assignmentLevel", "assignment_level", "level").toUpperCase();
+      const assignmentLevel = ["PRIMARY", "SECONDARY", "TERTIARY"].includes(rawLevel)
+        ? (rawLevel as AssignmentLevel)
+        : null;
+      return { streamId, practiceId, practiceName, name, vms: [], assignmentLevel };
     })
     .filter((item) => item.practiceId && item.streamId);
   const practices = Array.from(
@@ -301,6 +309,17 @@ function normalizeApprovedVm(
   };
 }
 
+function assignmentLabel(level: AssignmentLevel | null) {
+  if (!level) return "Default User";
+  return `${level.charAt(0)}${level.slice(1).toLowerCase()} member`;
+}
+function assignmentBadgeClass(level: AssignmentLevel | null) {
+  if (level === "PRIMARY") return "bg-emerald-100 text-emerald-800";
+  if (level === "SECONDARY") return "bg-blue-100 text-blue-800";
+  if (level === "TERTIARY") return "bg-violet-100 text-violet-800";
+  return "bg-slate-100 text-slate-700";
+}
+
 export function AdminUsersPage() {
   const [activePageTab, setActivePageTab] = useState<AdminPageTab>("records");
 
@@ -316,6 +335,7 @@ export function AdminUsersPage() {
 
   const [practiceId, setPracticeId] = useState("");
   const [streamId, setStreamId] = useState("");
+  const [assignmentLevel, setAssignmentLevel] = useState<AssignmentLevel | "">("");
 
   const [assignments, setAssignments] = useState<UserAssignment[]>([]);
 
@@ -425,13 +445,14 @@ export function AdminUsersPage() {
 
   const availableStreams = selectedPractice?.streams || [];
 
-  const assignmentExists = assignments.some(
+  const selectedExistingAssignment = assignments.find(
     (assignment) =>
       assignment.practiceId === practiceId && assignment.streamId === streamId,
   );
 
-  const canAddAssignment =
-    Boolean(practiceId) && Boolean(streamId) && !assignmentExists;
+  const assignmentExists = Boolean(selectedExistingAssignment);
+
+  const canAddAssignment = Boolean(practiceId) && Boolean(streamId);
 
   const canSaveUser =
     (fullName ?? "").trim().length >= 2 &&
@@ -470,12 +491,14 @@ export function AdminUsersPage() {
         practiceName: stream.practiceName,
         streamId: stream.streamId,
         streamName: stream.name,
+        assignmentLevel: stream.assignmentLevel,
       }),
     );
 
     setAssignments(existingAssignments);
     setPracticeId("");
     setStreamId("");
+    setAssignmentLevel("");
   }
 
   function addAssignment() {
@@ -505,23 +528,44 @@ export function AdminUsersPage() {
       return;
     }
 
-    if (assignmentExists) {
-      setMessage("This Practice and Stream assignment is already added.");
-      return;
-    }
+    const nextAssignment: UserAssignment = {
+      practiceId: practice.practiceId,
+      practiceName: practice.name,
+      streamId: stream.streamId,
+      streamName: stream.name,
+      assignmentLevel: assignmentLevel || null,
+    };
 
-    setAssignments((current) => [
-      ...current,
-      {
-        practiceId: practice.practiceId,
-        practiceName: practice.name,
-        streamId: stream.streamId,
-        streamName: stream.name,
-      },
-    ]);
+    setAssignments((current) => {
+      const existingIndex = current.findIndex(
+        (item) =>
+          item.practiceId === practice.practiceId &&
+          item.streamId === stream.streamId,
+      );
 
-    setMessage("");
+      if (existingIndex === -1) {
+        return [...current, nextAssignment];
+      }
+
+      return current.map((item, index) =>
+        index === existingIndex ? nextAssignment : item,
+      );
+    });
+
+    setMessage(
+      assignmentExists
+        ? "Assignment level updated. Save the User to apply this change."
+        : "Practice and Stream assignment added. Save the User to apply this change.",
+    );
     setStreamId("");
+    setAssignmentLevel("");
+  }
+
+  function selectAssignmentForEditing(assignment: UserAssignment) {
+    setPracticeId(assignment.practiceId);
+    setStreamId(assignment.streamId);
+    setAssignmentLevel(assignment.assignmentLevel || "");
+    setMessage("Update the assignment level, then select Update assignment.");
   }
 
   function removeAssignment(assignment: UserAssignment) {
@@ -537,21 +581,13 @@ export function AdminUsersPage() {
   }
 
   function buildAssignmentPayload() {
-    const grouped = new Map<string, string[]>();
-
-    for (const assignment of assignments) {
-      const existing = grouped.get(assignment.practiceId) || [];
-
-      if (!existing.includes(assignment.streamId)) {
-        existing.push(assignment.streamId);
-      }
-
-      grouped.set(assignment.practiceId, existing);
-    }
-
     return assignments.map((assignment) => ({
+      practiceId: assignment.practiceId,
       practice_id: assignment.practiceId,
+      streamId: assignment.streamId,
       stream_id: assignment.streamId,
+      assignmentLevel: assignment.assignmentLevel,
+      assignment_level: assignment.assignmentLevel,
     }));
   }
 
@@ -744,7 +780,7 @@ export function AdminUsersPage() {
                     <p className="mt-2 text-xs text-blue-700">
                       {user.streams
                         .map(
-                          (stream) => `${stream.practiceName} / ${stream.name}`,
+                          (stream) => `${stream.practiceName} / ${stream.name} · ${assignmentLabel(stream.assignmentLevel)}`,
                         )
                         .join(", ") || "No Stream assigned"}
                     </p>
@@ -931,6 +967,19 @@ export function AdminUsersPage() {
                           ))}
                         </select>
                       </label>
+
+                      <label className="block sm:col-span-2">
+                        <span className="text-sm font-bold text-slate-700">
+                          Assignment level <span className="font-medium text-slate-500">(Optional)</span>
+                        </span>
+                        <select value={assignmentLevel} onChange={(event) => setAssignmentLevel(event.target.value as AssignmentLevel | "")} className="mt-2 h-11 w-full rounded-lg border border-slate-300 bg-white px-4">
+                          <option value="">Default User</option>
+                          <option value="PRIMARY">Primary member</option>
+                          <option value="SECONDARY">Secondary member</option>
+                          <option value="TERTIARY">Tertiary member</option>
+                        </select>
+                        <span className="mt-1 block text-xs text-slate-500">This classification applies only to this Practice and Stream.</span>
+                      </label>
                     </div>
 
                     {practiceId && availableStreams.length === 0 && (
@@ -940,8 +989,9 @@ export function AdminUsersPage() {
                     )}
 
                     {assignmentExists && (
-                      <p className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-                        This Practice and Stream assignment is already added.
+                      <p className="mt-3 rounded-lg border border-blue-300 bg-blue-50 p-3 text-sm text-blue-900">
+                        This mapping already exists as <b>{assignmentLabel(selectedExistingAssignment?.assignmentLevel ?? null)}</b>.
+                        Select a different level and choose <b>Update assignment</b> to change it.
                       </p>
                     )}
 
@@ -951,7 +1001,9 @@ export function AdminUsersPage() {
                       onClick={addAssignment}
                       className="mt-4 h-11 w-full rounded-lg bg-slate-900 px-5 font-bold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      Add Practice and Stream
+                      {assignmentExists
+                        ? "Update assignment"
+                        : "Add Practice and Stream"}
                     </button>
                   </section>
 
@@ -988,15 +1040,28 @@ export function AdminUsersPage() {
                               <span className="block truncate text-sm text-slate-600">
                                 {assignment.streamName}
                               </span>
+                              <span className={`mt-2 inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${assignmentBadgeClass(assignment.assignmentLevel)}`}>
+                                {assignmentLabel(assignment.assignmentLevel)}
+                              </span>
                             </div>
 
-                            <button
-                              type="button"
-                              onClick={() => removeAssignment(assignment)}
-                              className="shrink-0 rounded-lg border border-red-300 px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50"
-                            >
-                              Remove
-                            </button>
+                            <div className="flex shrink-0 gap-2">
+                              <button
+                                type="button"
+                                onClick={() => selectAssignmentForEditing(assignment)}
+                                className="rounded-lg border border-blue-300 px-3 py-2 text-xs font-bold text-blue-700 hover:bg-blue-50"
+                              >
+                                Change level
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => removeAssignment(assignment)}
+                                className="rounded-lg border border-red-300 px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50"
+                              >
+                                Remove
+                              </button>
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -1152,6 +1217,9 @@ export function AdminUsersPage() {
                                           <p className="font-bold text-slate-950">
                                             {stream.name}
                                           </p>
+                                          <span className={`mt-2 inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${assignmentBadgeClass(stream.assignmentLevel)}`}>
+                                            {assignmentLabel(stream.assignmentLevel)}
+                                          </span>
                                         </div>
                                       </div>
 

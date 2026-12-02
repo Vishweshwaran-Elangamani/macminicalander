@@ -1,10 +1,8 @@
 import {
   AdminPageTabs,
   type AdminPageTab,
-} from '../components/admin/AdminPageTabs'
-import {
-  PageLog,
-} from '../components/admin/PageLog'
+} from "../components/admin/AdminPageTabs";
+import { PageLog } from "../components/admin/PageLog";
 import {
   Ban,
   CheckCircle2,
@@ -19,718 +17,636 @@ import {
   Server,
   X,
   XCircle,
-} from 'lucide-react'
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-} from 'react'
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 type Practice = {
-  practice_id: string
-  name: string
-  status: string
-}
+  practice_id: string;
+  name: string;
+  status: string;
+};
 
 type Fabric = {
-  fabric_id: string
-  practice_id: string
-  name: string
-  practice_name: string
-  maximum_templates: number
-  enabled_vm_count: number
-  status: string
-}
+  fabric_id: string;
+  practice_id: string;
+  name: string;
+  practice_name: string;
+  maximum_templates: number;
+  enabled_vm_count: number;
+  status: string;
+};
 
 type ApprovedVm = {
-  template_id: string
-  practice_id: string
-  fabric_id: string
-  display_name: string
-  vm_system_name: string
-  configuration_folder: string
-  state_file: string | null
-  enabled: number
-  practice_name: string
-  fabric_name: string
-}
+  template_id: string;
+  practice_id: string;
+  fabric_id: string;
+  display_name: string;
+  vm_system_name: string;
+  configuration_folder: string;
+  state_file: string | null;
+  enabled: number;
+  practice_name: string;
+  fabric_name: string;
+};
 
 type FolderRoot = {
-  name: string
-  path: string
-}
+  name: string;
+  path: string;
+  terraformFiles?: string[];
+  detectedVmNames?: DetectedVmName[];
+  unresolvedVmNames?: Array<{
+    resourceType: string;
+    resourceName: string;
+    sourceFile: string;
+    expression: string | null;
+  }>;
+};
 
 type BrowserEntry = {
-  name: string
-  path: string
-  type: string
-  readable: boolean
-  hidden: boolean
-}
+  name: string;
+  path: string;
+  type: string;
+  readable: boolean;
+  hidden: boolean;
+};
 
 type DetectedVmName = {
-  name: string
-  resourceType: string
-  resourceName: string
-  sourceFile: string
-}
+  name: string;
+  resourceType: string;
+  resourceName: string;
+  sourceFile: string;
+};
 
 type BrowseResponse = {
-  currentPath: string
-  parentPath: string | null
-  directories: BrowserEntry[]
-  files: BrowserEntry[]
-  terraformFiles: string[]
-  terraformStatePath: string | null
-  containsTerraformConfiguration: boolean
-  selectable: boolean
-  detectedVmNames: DetectedVmName[]
+  currentPath: string;
+  parentPath: string | null;
+  directories: BrowserEntry[];
+  files: BrowserEntry[];
+  terraformFiles: string[];
+  terraformStatePath: string | null;
+  containsTerraformConfiguration: boolean;
+  selectable: boolean;
+  detectedVmNames: DetectedVmName[];
   unresolvedVmNames: Array<{
-    resourceType: string
-    resourceName: string
-    sourceFile: string
-    expression: string | null
-  }>
-  detail?: string
-}
+    resourceType: string;
+    resourceName: string;
+    sourceFile: string;
+    expression: string | null;
+  }>;
+  detail?: string;
+};
 
 type ApiResponse = {
-  message?: string
-  detail?: string | string[]
-  practices?: Practice[]
-  fabrics?: Fabric[]
-  approvedVms?: ApprovedVm[]
-  roots?: FolderRoot[]
-  configurationFolder?: string
-  stateFile?: string | null
-  terraformFiles?: string[]
-}
+  message?: string;
+  detail?: string | string[];
+  practices?: Practice[];
+  fabrics?: Fabric[];
+  approvedVms?: ApprovedVm[];
+  roots?: FolderRoot[];
+  configurationFolder?: string;
+  stateFile?: string | null;
+  terraformFiles?: string[];
+};
 
-async function readResponse<T>(
-  response: Response,
-): Promise<T> {
-  const body = await response.text()
+async function readResponse<T>(response: Response): Promise<T> {
+  const body = await response.text();
 
   if (!body.trim()) {
-    return {} as T
+    return {} as T;
   }
 
   try {
-    return JSON.parse(body) as T
+    return JSON.parse(body) as T;
   } catch {
     return {
-      detail:
-        body.trim()
-        || `Request failed with HTTP ${response.status}`,
-    } as T
+      detail: body.trim() || `Request failed with HTTP ${response.status}`,
+    } as T;
   }
 }
 
-function errorMessage(
-  response: ApiResponse,
-  fallback: string,
-) {
+function errorMessage(response: ApiResponse, fallback: string) {
   if (Array.isArray(response.detail)) {
-    return response.detail.join(' ')
+    return response.detail.join(" ");
   }
 
-  return response.detail || fallback
+  return response.detail || fallback;
 }
 
 export function ApprovedVmsPage() {
-  const [
-    activePageTab,
-    setActivePageTab,
-  ] = useState<AdminPageTab>('records')
+  const [activePageTab, setActivePageTab] = useState<AdminPageTab>("records");
 
-  const [practices, setPractices] =
-    useState<Practice[]>([])
+  const [practices, setPractices] = useState<Practice[]>([]);
 
-  const [fabrics, setFabrics] =
-    useState<Fabric[]>([])
+  const [fabrics, setFabrics] = useState<Fabric[]>([]);
 
-  const [approvedVms, setApprovedVms] =
-    useState<ApprovedVm[]>([])
+  const [approvedVms, setApprovedVms] = useState<ApprovedVm[]>([]);
 
-  const [practiceId, setPracticeId] =
-    useState('')
+  const [practiceId, setPracticeId] = useState("");
 
-  const [fabricId, setFabricId] =
-    useState('')
+  const [fabricId, setFabricId] = useState("");
 
-  const [exactVmName, setExactVmName] =
-    useState('')
+  const [exactVmName, setExactVmName] = useState("");
 
-  const [detectedVmNames, setDetectedVmNames] =
-    useState<DetectedVmName[]>([])
+  const [detectedVmNames, setDetectedVmNames] = useState<DetectedVmName[]>([]);
 
-  const [selectedFolder, setSelectedFolder] =
-    useState('')
+  const [selectedFolder, setSelectedFolder] = useState("");
 
-  const [stateFile, setStateFile] =
-    useState('')
+  const [stateFile, setStateFile] = useState("");
 
-  const [terraformFiles, setTerraformFiles] =
-    useState<string[]>([])
+  const [terraformFiles, setTerraformFiles] = useState<string[]>([]);
 
-  const [loading, setLoading] =
-    useState(true)
+  const [loading, setLoading] = useState(true);
 
-  const [submitting, setSubmitting] =
-    useState(false)
+  const [submitting, setSubmitting] = useState(false);
 
-  const [modalOpen, setModalOpen] =
-    useState(false)
+  const [modalOpen, setModalOpen] = useState(false);
 
-  const [browserOpen, setBrowserOpen] =
-    useState(false)
+  const [browserOpen, setBrowserOpen] = useState(false);
 
-  const [roots, setRoots] =
-    useState<FolderRoot[]>([])
+  const [roots, setRoots] = useState<FolderRoot[]>([]);
 
-  const [browserData, setBrowserData] =
-    useState<BrowseResponse | null>(null)
+  const [browserData, setBrowserData] = useState<BrowseResponse | null>(null);
 
-  const [browserLoading, setBrowserLoading] =
-    useState(false)
+  const [browserLoading, setBrowserLoading] = useState(false);
 
-  const [folderValidated, setFolderValidated] =
-    useState(false)
+  const [folderValidated, setFolderValidated] = useState(false);
 
-  const [error, setError] =
-    useState('')
+  const [error, setError] = useState("");
 
-  const [success, setSuccess] =
-    useState('')
+  const [success, setSuccess] = useState("");
 
-  const [selectedVm, setSelectedVm] =
-    useState<ApprovedVm | null>(null)
+  const [selectedVm, setSelectedVm] = useState<ApprovedVm | null>(null);
 
-  const [actionDialog, setActionDialog] =
-    useState<
-      'details'
-      | 'edit'
-      | 'disable'
-      | 'enable'
-      | null
-    >(null)
+  const [actionDialog, setActionDialog] = useState<
+    "details" | "edit" | "disable" | "enable" | null
+  >(null);
 
-  const [actionReason, setActionReason] =
-    useState('')
+  const [actionReason, setActionReason] = useState("");
 
   const loadData = useCallback(async () => {
-    setLoading(true)
-    setError('')
+    setLoading(true);
+    setError("");
 
     try {
-      const [
-        practiceResponse,
-        fabricResponse,
-        vmResponse,
-      ] = await Promise.all([
-        fetch('/api/admin/practices', {
-          credentials: 'include',
+      const [practiceResponse, fabricResponse, vmResponse] = await Promise.all([
+        fetch("/api/admin/practices", {
+          credentials: "include",
         }),
-        fetch(
-          '/api/admin/fabric-vms/fabrics',
-          {
-            credentials: 'include',
-          },
-        ),
-        fetch(
-          '/api/admin/fabric-vms/approved-vms',
-          {
-            credentials: 'include',
-          },
-        ),
-      ])
+        fetch("/api/admin/fabric-vms/fabrics", {
+          credentials: "include",
+        }),
+        fetch("/api/admin/fabric-vms/approved-vms", {
+          credentials: "include",
+        }),
+      ]);
 
-      const practiceData =
-        await readResponse<ApiResponse>(
-          practiceResponse,
-        )
+      const practiceData = await readResponse<ApiResponse>(practiceResponse);
 
-      const fabricData =
-        await readResponse<ApiResponse>(
-          fabricResponse,
-        )
+      const fabricData = await readResponse<ApiResponse>(fabricResponse);
 
-      const vmData =
-        await readResponse<ApiResponse>(
-          vmResponse,
-        )
+      const vmData = await readResponse<ApiResponse>(vmResponse);
 
       if (!practiceResponse.ok) {
         throw new Error(
-          errorMessage(
-            practiceData,
-            'Unable to load Practices.',
-          ),
-        )
+          errorMessage(practiceData, "Unable to load Practices."),
+        );
       }
 
       if (!fabricResponse.ok) {
-        throw new Error(
-          errorMessage(
-            fabricData,
-            'Unable to load Fabrics.',
-          ),
-        )
+        throw new Error(errorMessage(fabricData, "Unable to load Fabrics."));
       }
 
       if (!vmResponse.ok) {
-        throw new Error(
-          errorMessage(
-            vmData,
-            'Unable to load Approved VMs.',
-          ),
-        )
+        throw new Error(errorMessage(vmData, "Unable to load Approved VMs."));
       }
 
       setPractices(
-        (practiceData.practices || [])
-          .filter(
-            practice =>
-              practice.status === 'ACTIVE'
-              && practice.name.toUpperCase()
-                !== 'ADMIN',
-          ),
-      )
+        (practiceData.practices || []).filter(
+          (practice) =>
+            practice.status === "ACTIVE" &&
+            practice.name.toUpperCase() !== "ADMIN",
+        ),
+      );
 
-      setFabrics(
-        fabricData.fabrics || [],
-      )
+      setFabrics(fabricData.fabrics || []);
 
-      setApprovedVms(
-        vmData.approvedVms || [],
-      )
+      setApprovedVms(vmData.approvedVms || []);
     } catch (requestError) {
       setError(
         requestError instanceof Error
           ? requestError.message
-          : 'Unable to load Approved VMs.',
-      )
+          : "Unable to load Approved VMs.",
+      );
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
-  }, [])
+  }, []);
 
   useEffect(() => {
-    const timer = window.setTimeout(
-      () => {
-        void loadData()
-      },
-      0,
-    )
+    const timer = window.setTimeout(() => {
+      void loadData();
+    }, 0);
 
     return () => {
-      window.clearTimeout(timer)
-    }
-  }, [loadData])
+      window.clearTimeout(timer);
+    };
+  }, [loadData]);
 
   const availableFabrics = useMemo(
     () =>
       fabrics.filter(
-        fabric =>
-          fabric.practice_id === practiceId
-          && fabric.status === 'ACTIVE',
+        (fabric) =>
+          fabric.practice_id === practiceId && fabric.status === "ACTIVE",
       ),
     [fabrics, practiceId],
-  )
+  );
 
   function resetForm() {
-    setPracticeId('')
-    setFabricId('')
-    setExactVmName('')
-    setDetectedVmNames([])
-    setSelectedFolder('')
-    setStateFile('')
-    setTerraformFiles([])
-    setFolderValidated(false)
+    setPracticeId("");
+    setFabricId("");
+    setExactVmName("");
+    setDetectedVmNames([]);
+    setSelectedFolder("");
+    setStateFile("");
+    setTerraformFiles([]);
+    setFolderValidated(false);
   }
 
   function closeRegistration() {
-    setModalOpen(false)
-    setBrowserOpen(false)
-    resetForm()
+    setModalOpen(false);
+    setBrowserOpen(false);
+    resetForm();
   }
 
   async function openFolderBrowser() {
-    setBrowserLoading(true)
-    setError('')
+    setBrowserLoading(true);
+    setError("");
 
     try {
-      const response = await fetch(
-        '/api/admin/macmini-folders/roots',
-        {
-          credentials: 'include',
-        },
-      )
+      const response = await fetch("/api/admin/macmini-folders/roots", {
+        credentials: "include",
+      });
 
-      const data =
-        await readResponse<ApiResponse>(
-          response,
-        )
+      const data = await readResponse<ApiResponse>(response);
 
       if (!response.ok) {
-        throw new Error(
-          errorMessage(
-            data,
-            'Unable to load Mac Mini folders.',
-          ),
-        )
+        throw new Error(errorMessage(data, "Unable to load Mac Mini folders."));
       }
 
-      setRoots(data.roots || [])
-      setBrowserData(null)
-      setBrowserOpen(true)
+      setRoots(data.roots || []);
+      setBrowserData(null);
+      setBrowserOpen(true);
     } catch (requestError) {
       setError(
         requestError instanceof Error
           ? requestError.message
-          : 'Unable to browse Mac Mini folders.',
-      )
+          : "Unable to browse Mac Mini folders.",
+      );
     } finally {
-      setBrowserLoading(false)
+      setBrowserLoading(false);
     }
   }
 
   async function browseFolder(path: string) {
-    setBrowserLoading(true)
-    setError('')
+    setBrowserLoading(true);
+    setError("");
 
     try {
       const query = new URLSearchParams({
         path,
-      })
+      });
 
       const response = await fetch(
         `/api/admin/macmini-folders/browse?${query}`,
         {
-          credentials: 'include',
+          credentials: "include",
         },
-      )
+      );
 
-      const data =
-        await readResponse<BrowseResponse>(
-          response,
-        )
+      const data = await readResponse<BrowseResponse>(response);
 
       if (!response.ok) {
         throw new Error(
-          typeof data.detail === 'string'
+          typeof data.detail === "string"
             ? data.detail
-            : 'Unable to open Mac Mini folder.',
-        )
+            : "Unable to open Mac Mini folder.",
+        );
       }
 
-      setBrowserData(data)
+      setBrowserData(data);
     } catch (requestError) {
       setError(
         requestError instanceof Error
           ? requestError.message
-          : 'Unable to open Mac Mini folder.',
-      )
+          : "Unable to open Mac Mini folder.",
+      );
     } finally {
-      setBrowserLoading(false)
+      setBrowserLoading(false);
+    }
+  }
+
+  function applySelectedFolder(folderData: BrowseResponse) {
+    setSelectedFolder(folderData.currentPath);
+
+    setStateFile(folderData.terraformStatePath || "");
+
+    setTerraformFiles(folderData.terraformFiles || []);
+
+    const vmNames = folderData.detectedVmNames || [];
+
+    setDetectedVmNames(vmNames);
+
+    if (vmNames.length === 1) {
+      setExactVmName(vmNames[0].name);
+    } else {
+      setExactVmName("");
+    }
+
+    setFolderValidated(true);
+    setBrowserOpen(false);
+    setError("");
+
+    setSuccess("Mac Mini Terraform folder selected and validated.");
+  }
+
+  async function selectFolder(folderPath: string) {
+    setBrowserLoading(true);
+    setError("");
+
+    try {
+      const query = new URLSearchParams({
+        path: folderPath,
+      });
+
+      const response = await fetch(
+        `/api/admin/macmini-folders/browse?${query}`,
+        {
+          credentials: "include",
+        },
+      );
+
+      const data = await readResponse<BrowseResponse>(response);
+
+      if (!response.ok) {
+        throw new Error(
+          typeof data.detail === "string"
+            ? data.detail
+            : "Unable to validate the selected folder.",
+        );
+      }
+
+      if (!data.selectable) {
+        setBrowserData(data);
+
+        throw new Error(
+          data.containsTerraformConfiguration
+            ? "Terraform files were found, but an exact VM name could not be detected. Use a literal VM name in the Terraform resource."
+            : "Select a folder containing a Terraform .tf file and a detectable VM name.",
+        );
+      }
+
+      applySelectedFolder(data);
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Unable to select the Mac Mini folder.",
+      );
+    } finally {
+      setBrowserLoading(false);
     }
   }
 
   async function selectCurrentFolder() {
-    if (
-      !browserData
-      || !browserData.selectable
-    ) {
-      return
+    if (!browserData) {
+      setError("Open a Terraform folder before selecting it.");
+      return;
     }
 
-    setSelectedFolder(
-      browserData.currentPath,
-    )
+    const files = browserData.terraformFiles || [];
 
-    setStateFile(
-      browserData.terraformStatePath || '',
-    )
+    if (files.length === 0) {
+      setError(
+        "The current folder does not directly contain a Terraform .tf file.",
+      );
+      return;
+    }
 
-    setTerraformFiles(
-      browserData.terraformFiles,
-    )
+    const detectedNames = browserData.detectedVmNames || [];
 
-    setDetectedVmNames(
-      browserData.detectedVmNames || [],
-    )
+    setSelectedFolder(browserData.currentPath);
 
-    if (
-      browserData.detectedVmNames.length
-      === 1
-    ) {
-      setExactVmName(
-        browserData.detectedVmNames[0].name,
-      )
+    setStateFile(browserData.terraformStatePath || "");
+
+    setTerraformFiles(files);
+    setDetectedVmNames(detectedNames);
+
+    if (detectedNames.length === 1) {
+      setExactVmName(detectedNames[0].name);
     } else {
-      setExactVmName('')
+      setExactVmName("");
     }
 
-    setFolderValidated(true)
-    setBrowserOpen(false)
+    setFolderValidated(true);
+    setBrowserOpen(false);
+    setError("");
 
-    setSuccess(
-      'Mac Mini Terraform folder selected and validated.',
-    )
+    if (detectedNames.length === 1) {
+      setSuccess(
+        `Terraform folder selected. VM name detected: ${detectedNames[0].name}`,
+      );
+    } else if (detectedNames.length > 1) {
+      setSuccess(
+        "Terraform folder selected. Multiple VM names were detected; confirm the required VM name.",
+      );
+    } else {
+      setSuccess(
+        "Terraform folder selected. Confirm the exact VM name before registration.",
+      );
+    }
   }
 
-  async function registerVm(
-    event: React.FormEvent<HTMLFormElement>,
-  ) {
-    event.preventDefault()
+  async function registerVm(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
 
     if (!folderValidated) {
-      setError(
-        'Select and validate a Mac Mini Terraform folder.',
-      )
+      setError("Select and validate a Mac Mini Terraform folder.");
 
-      return
+      return;
     }
 
-    setSubmitting(true)
-    setError('')
-    setSuccess('')
+    setSubmitting(true);
+    setError("");
+    setSuccess("");
 
     try {
-      const response = await fetch(
-        '/api/admin/fabric-vms/approved-vms',
-        {
-          method: 'POST',
-          credentials: 'include',
-          headers: {
-            'Content-Type':
-              'application/json',
-          },
-          body: JSON.stringify({
-            practice_id: practiceId,
-            fabric_id: fabricId,
-            exact_vm_name:
-              exactVmName.trim(),
-            configuration_folder:
-              selectedFolder,
-          }),
+      const response = await fetch("/api/admin/fabric-vms/approved-vms", {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
         },
-      )
+        body: JSON.stringify({
+          practice_id: practiceId,
+          fabric_id: fabricId,
+          exact_vm_name: exactVmName.trim(),
+          configuration_folder: selectedFolder,
+        }),
+      });
 
-      const data =
-        await readResponse<ApiResponse>(
-          response,
-        )
+      const data = await readResponse<ApiResponse>(response);
 
       if (!response.ok) {
-        throw new Error(
-          errorMessage(
-            data,
-            'Unable to register Approved VM.',
-          ),
-        )
+        throw new Error(errorMessage(data, "Unable to register Approved VM."));
       }
 
-      setSuccess(
-        data.message
-        || 'Approved VM registered successfully.',
-      )
+      setSuccess(data.message || "Approved VM registered successfully.");
 
-      closeRegistration()
-      await loadData()
+      closeRegistration();
+      await loadData();
     } catch (requestError) {
       setError(
         requestError instanceof Error
           ? requestError.message
-          : 'Unable to register Approved VM.',
-      )
+          : "Unable to register Approved VM.",
+      );
     } finally {
-      setSubmitting(false)
+      setSubmitting(false);
     }
   }
 
   function closeActionDialog() {
-    setSelectedVm(null)
-    setActionDialog(null)
-    setActionReason('')
+    setSelectedVm(null);
+    setActionDialog(null);
+    setActionReason("");
   }
 
-  function openDetails(
-    vm: ApprovedVm,
-  ) {
-    setSelectedVm(vm)
-    setActionDialog('details')
+  function openDetails(vm: ApprovedVm) {
+    setSelectedVm(vm);
+    setActionDialog("details");
   }
 
-  function openEdit(
-    vm: ApprovedVm,
-  ) {
-    setSelectedVm(vm)
-    setPracticeId(vm.practice_id)
-    setFabricId(vm.fabric_id)
-    setExactVmName(vm.vm_system_name)
-    setSelectedFolder(
-      vm.configuration_folder,
-    )
-    setStateFile(vm.state_file || '')
-    setTerraformFiles([])
-    setFolderValidated(true)
-    setActionDialog('edit')
+  function openEdit(vm: ApprovedVm) {
+    setSelectedVm(vm);
+    setPracticeId(vm.practice_id);
+    setFabricId(vm.fabric_id);
+    setExactVmName(vm.vm_system_name);
+    setSelectedFolder(vm.configuration_folder);
+    setStateFile(vm.state_file || "");
+    setTerraformFiles([]);
+    setFolderValidated(true);
+    setActionDialog("edit");
   }
 
-  function openStatusAction(
-    vm: ApprovedVm,
-  ) {
-    setSelectedVm(vm)
-    setActionReason('')
+  function openStatusAction(vm: ApprovedVm) {
+    setSelectedVm(vm);
+    setActionReason("");
 
-    setActionDialog(
-      vm.enabled === 1
-        ? 'disable'
-        : 'enable',
-    )
+    setActionDialog(vm.enabled === 1 ? "disable" : "enable");
   }
 
-  async function saveVmChanges(
-    event: React.FormEvent<HTMLFormElement>,
-  ) {
-    event.preventDefault()
+  async function saveVmChanges(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
 
     if (!selectedVm) {
-      return
+      return;
     }
 
-    setSubmitting(true)
-    setError('')
-    setSuccess('')
+    setSubmitting(true);
+    setError("");
+    setSuccess("");
 
     try {
       const response = await fetch(
-        (
-          '/api/admin/fabric-vms/'
-          + 'approved-vms/'
-          + selectedVm.template_id
-        ),
+        "/api/admin/fabric-vms/" + "approved-vms/" + selectedVm.template_id,
         {
-          method: 'PUT',
-          credentials: 'include',
+          method: "PUT",
+          credentials: "include",
           headers: {
-            'Content-Type':
-              'application/json',
+            "Content-Type": "application/json",
           },
           body: JSON.stringify({
             practice_id: practiceId,
             fabric_id: fabricId,
-            exact_vm_name:
-              exactVmName.trim(),
-            configuration_folder:
-              selectedFolder,
+            exact_vm_name: exactVmName.trim(),
+            configuration_folder: selectedFolder,
           }),
         },
-      )
+      );
 
-      const data =
-        await readResponse<ApiResponse>(
-          response,
-        )
+      const data = await readResponse<ApiResponse>(response);
 
       if (!response.ok) {
-        throw new Error(
-          errorMessage(
-            data,
-            'Unable to update Approved VM.',
-          ),
-        )
+        throw new Error(errorMessage(data, "Unable to update Approved VM."));
       }
 
-      setSuccess(
-        data.message
-        || 'Approved VM updated successfully.',
-      )
+      setSuccess(data.message || "Approved VM updated successfully.");
 
-      closeActionDialog()
-      resetForm()
-      await loadData()
+      closeActionDialog();
+      resetForm();
+      await loadData();
     } catch (requestError) {
       setError(
         requestError instanceof Error
           ? requestError.message
-          : 'Unable to update Approved VM.',
-      )
+          : "Unable to update Approved VM.",
+      );
     } finally {
-      setSubmitting(false)
+      setSubmitting(false);
     }
   }
 
   async function changeVmStatus() {
     if (
-      !selectedVm
-      || (
-        actionDialog !== 'disable'
-        && actionDialog !== 'enable'
-      )
+      !selectedVm ||
+      (actionDialog !== "disable" && actionDialog !== "enable")
     ) {
-      return
+      return;
     }
 
-    setSubmitting(true)
-    setError('')
-    setSuccess('')
+    setSubmitting(true);
+    setError("");
+    setSuccess("");
 
     try {
-      const action = actionDialog
+      const action = actionDialog;
 
       const response = await fetch(
-        (
-          '/api/admin/fabric-vms/'
-          + 'approved-vms/'
-          + selectedVm.template_id
-          + '/'
-          + action
-        ),
+        "/api/admin/fabric-vms/" +
+          "approved-vms/" +
+          selectedVm.template_id +
+          "/" +
+          action,
         {
-          method: 'POST',
-          credentials: 'include',
+          method: "POST",
+          credentials: "include",
           headers: {
-            'Content-Type':
-              'application/json',
+            "Content-Type": "application/json",
           },
           body: JSON.stringify({
             reason: actionReason.trim(),
           }),
         },
-      )
+      );
 
-      const data =
-        await readResponse<ApiResponse>(
-          response,
-        )
+      const data = await readResponse<ApiResponse>(response);
 
       if (!response.ok) {
-        throw new Error(
-          errorMessage(
-            data,
-            `Unable to ${action} Approved VM.`,
-          ),
-        )
+        throw new Error(errorMessage(data, `Unable to ${action} Approved VM.`));
       }
 
-      setSuccess(
-        data.message
-        || `Approved VM ${action}d successfully.`,
-      )
+      setSuccess(data.message || `Approved VM ${action}d successfully.`);
 
-      closeActionDialog()
-      await loadData()
+      closeActionDialog();
+      await loadData();
     } catch (requestError) {
       setError(
         requestError instanceof Error
           ? requestError.message
-          : 'Unable to update Approved VM status.',
-      )
+          : "Unable to update Approved VM status.",
+      );
     } finally {
-      setSubmitting(false)
+      setSubmitting(false);
     }
   }
 
@@ -741,833 +657,806 @@ export function ApprovedVmsPage() {
         onChange={setActivePageTab}
         recordsLabel="Approved VM Records"
       >
-        {activePageTab === 'page-log' ? (
+        {activePageTab === "page-log" ? (
           <PageLog pageKey="approved-vms" />
         ) : (
           <>
-      {error && (
-        <div className="mb-5 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
-          <XCircle className="mt-0.5 h-5 w-5 shrink-0" />
-          {error}
-        </div>
-      )}
-
-      {success && (
-        <div className="mb-5 flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
-          <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" />
-          {success}
-        </div>
-      )}
-
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex flex-col gap-4 border-b border-slate-200 p-5 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-lg font-bold text-slate-950">
-              Approved VMs
-            </h2>
-
-            <p className="mt-1 text-sm text-slate-600">
-              Register VM names and select their
-              Terraform folders directly from the
-              Mac Mini.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              resetForm()
-              setModalOpen(true)
-            }}
-            className="flex h-11 items-center justify-center gap-2 rounded-lg bg-blue-700 px-5 font-bold text-white hover:bg-blue-800"
-          >
-            <Plus className="h-5 w-5" />
-            Register VM
-          </button>
-        </div>
-
-        <div className="border-b border-slate-200 p-5">
-          <button
-            type="button"
-            onClick={loadData}
-            className="flex h-11 items-center gap-2 rounded-lg border border-slate-300 px-4 font-bold text-slate-700 hover:bg-slate-50"
-          >
-            <RefreshCw className="h-4 w-4" />
-            Refresh
-          </button>
-        </div>
-
-        {loading ? (
-          <div className="p-12 text-center text-slate-500">
-            Loading Approved VMs...
-          </div>
-        ) : approvedVms.length === 0 ? (
-          <div className="p-12 text-center">
-            <Server className="mx-auto h-10 w-10 text-slate-300" />
-
-            <p className="mt-3 font-bold text-slate-800">
-              No Approved VMs registered
-            </p>
-          </div>
-        ) : (
-          <div className="divide-y divide-slate-200">
-            {approvedVms.map(vm => (
-              <article
-                key={vm.template_id}
-                className="p-5 hover:bg-slate-50"
-              >
-                <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                  <div>
-                    <h3 className="font-bold text-slate-950">
-                      {vm.display_name}
-                    </h3>
-
-                    <p className="mt-1 text-sm text-slate-600">
-                      {vm.practice_name}
-                      {' • '}
-                      {vm.fabric_name}
-                    </p>
-
-                    <p className="mt-2 font-mono text-xs text-blue-700">
-                      VM: {vm.vm_system_name}
-                    </p>
-
-                    <p className="mt-2 break-all font-mono text-xs text-slate-500">
-                      {vm.configuration_folder}
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-end gap-2">
-                    <span
-                      className={[
-                        'rounded-full px-3 py-1 text-xs font-bold',
-                        vm.enabled === 1
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-amber-100 text-amber-800',
-                      ].join(' ')}
-                    >
-                      {vm.enabled === 1
-                        ? 'ENABLED'
-                        : 'DISABLED'}
-                    </span>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        openDetails(vm)
-                      }
-                      className="rounded-lg border border-slate-300 p-2 text-slate-600 hover:bg-slate-100"
-                      title="View Approved VM details"
-                    >
-                      <Info className="h-4 w-4" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        openEdit(vm)
-                      }
-                      className="rounded-lg border border-blue-200 p-2 text-blue-700 hover:bg-blue-50"
-                      title="Edit Approved VM"
-                    >
-                      <Edit3 className="h-4 w-4" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        openStatusAction(vm)
-                      }
-                      className={[
-                        'rounded-lg border p-2',
-                        vm.enabled === 1
-                          ? 'border-amber-200 text-amber-700 hover:bg-amber-50'
-                          : 'border-emerald-200 text-emerald-700 hover:bg-emerald-50',
-                      ].join(' ')}
-                      title={
-                        vm.enabled === 1
-                          ? 'Disable Approved VM'
-                          : 'Enable Approved VM'
-                      }
-                    >
-                      {vm.enabled === 1 ? (
-                        <Ban className="h-4 w-4" />
-                      ) : (
-                        <RotateCcw className="h-4 w-4" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {modalOpen && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/60 p-4">
-          <section className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-xl bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 p-5">
-              <div>
-                <h2 className="text-xl font-bold text-slate-950">
-                  Register VM
-                </h2>
-
-                <p className="mt-1 text-sm text-slate-500">
-                  Select the configuration folder by
-                  browsing the Mac Mini.
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={closeRegistration}
-                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <form
-              onSubmit={registerVm}
-              className="space-y-5 p-6"
-            >
-              <label className="block">
-                <span className="text-sm font-bold text-slate-700">
-                  Practice
-                </span>
-
-                <select
-                  required
-                  value={practiceId}
-                  onChange={event => {
-                    setPracticeId(
-                      event.target.value,
-                    )
-                    setFabricId('')
-                  }}
-                  className="mt-2 h-11 w-full rounded-lg border border-slate-300 px-4"
-                >
-                  <option value="">
-                    Select Practice
-                  </option>
-
-                  {practices.map(practice => (
-                    <option
-                      key={practice.practice_id}
-                      value={practice.practice_id}
-                    >
-                      {practice.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="block">
-                <span className="text-sm font-bold text-slate-700">
-                  Fabric
-                </span>
-
-                <select
-                  required
-                  value={fabricId}
-                  disabled={!practiceId}
-                  onChange={event =>
-                    setFabricId(
-                      event.target.value,
-                    )
-                  }
-                  className="mt-2 h-11 w-full rounded-lg border border-slate-300 px-4 disabled:bg-slate-100"
-                >
-                  <option value="">
-                    Select Stream
-                  </option>
-
-                  {availableFabrics.map(fabric => (
-                    <option
-                      key={fabric.fabric_id}
-                      value={fabric.fabric_id}
-                    >
-                      {fabric.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {folderValidated && (
-                <label className="block">
-                  <span className="text-sm font-bold text-slate-700">
-                    Detected VM Name
-                  </span>
-
-                  {detectedVmNames.length === 1 ? (
-                    <input
-                      readOnly
-                      value={exactVmName}
-                      className="mt-2 h-11 w-full rounded-lg border border-emerald-300 bg-emerald-50 px-4 font-mono text-emerald-900"
-                    />
-                  ) : (
-                    <select
-                      required
-                      value={exactVmName}
-                      onChange={event =>
-                        setExactVmName(
-                          event.target.value,
-                        )
-                      }
-                      className="mt-2 h-11 w-full rounded-lg border border-slate-300 px-4 font-mono"
-                    >
-                      <option value="">
-                        Select detected VM
-                      </option>
-
-                      {detectedVmNames.map(vm => (
-                        <option
-                          key={[
-                            vm.sourceFile,
-                            vm.resourceName,
-                            vm.name,
-                          ].join(':')}
-                          value={vm.name}
-                        >
-                          {vm.name}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-
-                  <p className="mt-2 text-xs leading-5 text-slate-500">
-                    Detected from the selected
-                    Terraform folder. The VM name is
-                    not entered manually.
-                  </p>
-                </label>
-              )}
-
-              <div>
-                <p className="text-sm font-bold text-slate-700">
-                  VM Configuration Folder
-                </p>
-
-                <div className="mt-2 flex gap-2">
-                  <input
-                    readOnly
-                    value={selectedFolder}
-                    placeholder="No Mac Mini folder selected"
-                    className="h-11 min-w-0 flex-1 rounded-lg border border-slate-300 bg-slate-50 px-4 text-sm"
-                  />
-
-                  <button
-                    type="button"
-                    onClick={openFolderBrowser}
-                    disabled={browserLoading}
-                    className="flex h-11 items-center gap-2 rounded-lg bg-slate-900 px-4 font-bold text-white"
-                  >
-                    <FolderOpen className="h-5 w-5" />
-                    Browse All Mac Mini Folders
-                  </button>
-                </div>
-              </div>
-
-              {folderValidated && (
-                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
-                  <p className="font-bold">
-                    Folder validated
-                  </p>
-
-                  <p className="mt-2 break-all">
-                    {selectedFolder}
-                  </p>
-
-                  <p className="mt-2">
-                    Terraform files:
-                    {' '}
-                    {terraformFiles.join(', ')}
-                  </p>
-
-                  <p className="mt-2 break-all">
-                    State file:
-                    {' '}
-                    {stateFile || 'Not created yet'}
-                  </p>
-                </div>
-              )}
-
-              <button
-                disabled={
-                  submitting
-                  || !practiceId
-                  || !fabricId
-                  || !exactVmName.trim()
-                  || !folderValidated
-                }
-                className="h-11 w-full rounded-lg bg-blue-700 font-bold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {submitting
-                  ? 'Registering VM...'
-                  : 'Register VM'}
-              </button>
-            </form>
-          </section>
-        </div>
-      )}
-
-      {selectedVm && actionDialog && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4">
-          <section className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 p-5">
-              <h2 className="text-xl font-bold text-slate-950">
-                {actionDialog === 'details'
-                  ? 'Approved VM Details'
-                  : actionDialog === 'edit'
-                    ? 'Edit Approved VM'
-                    : actionDialog === 'disable'
-                      ? 'Disable Approved VM'
-                      : 'Enable Approved VM'}
-              </h2>
-
-              <button
-                type="button"
-                onClick={() => {
-                  closeActionDialog()
-                  resetForm()
-                }}
-                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {actionDialog === 'details' && (
-              <div className="space-y-5 p-6">
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                    Exact VM Name
-                  </p>
-
-                  <p className="mt-1 font-mono font-bold text-slate-950">
-                    {selectedVm.vm_system_name}
-                  </p>
-                </div>
-
-                <div className="grid gap-5 sm:grid-cols-2">
-                  <div>
-                    <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                      Practice
-                    </p>
-
-                    <p className="mt-1 font-semibold text-slate-900">
-                      {selectedVm.practice_name}
-                    </p>
-                  </div>
-
-                  <div>
-                    <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                      Stream
-                    </p>
-
-                    <p className="mt-1 font-semibold text-slate-900">
-                      {selectedVm.fabric_name}
-                    </p>
-                  </div>
-                </div>
-
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                    Configuration Folder
-                  </p>
-
-                  <p className="mt-1 break-all font-mono text-sm text-slate-700">
-                    {selectedVm.configuration_folder}
-                  </p>
-                </div>
-
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                    State File
-                  </p>
-
-                  <p className="mt-1 break-all font-mono text-sm text-slate-700">
-                    {selectedVm.state_file
-                      || 'Not available'}
-                  </p>
-                </div>
-
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                    Status
-                  </p>
-
-                  <p className="mt-1 font-bold text-slate-900">
-                    {selectedVm.enabled === 1
-                      ? 'ENABLED'
-                      : 'DISABLED'}
-                  </p>
-                </div>
+            {error && (
+              <div className="mb-5 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+                <XCircle className="mt-0.5 h-5 w-5 shrink-0" />
+                {error}
               </div>
             )}
 
-            {actionDialog === 'edit' && (
-              <form
-                onSubmit={saveVmChanges}
-                className="space-y-5 p-6"
-              >
-                <label className="block">
-                  <span className="text-sm font-bold text-slate-700">
-                    Practice
-                  </span>
-
-                  <select
-                    required
-                    value={practiceId}
-                    onChange={event => {
-                      setPracticeId(
-                        event.target.value,
-                      )
-                      setFabricId('')
-                    }}
-                    className="mt-2 h-11 w-full rounded-lg border border-slate-300 px-4"
-                  >
-                    <option value="">
-                      Select Practice
-                    </option>
-
-                    {practices.map(practice => (
-                      <option
-                        key={
-                          practice.practice_id
-                        }
-                        value={
-                          practice.practice_id
-                        }
-                      >
-                        {practice.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="block">
-                  <span className="text-sm font-bold text-slate-700">
-                    Stream
-                  </span>
-
-                  <select
-                    required
-                    value={fabricId}
-                    onChange={event =>
-                      setFabricId(
-                        event.target.value,
-                      )
-                    }
-                    className="mt-2 h-11 w-full rounded-lg border border-slate-300 px-4"
-                  >
-                    <option value="">
-                      Select Stream
-                    </option>
-
-                    {availableFabrics.map(
-                      fabric => (
-                        <option
-                          key={fabric.fabric_id}
-                          value={fabric.fabric_id}
-                        >
-                          {fabric.name}
-                        </option>
-                      ),
-                    )}
-                  </select>
-                </label>
-
-                <label className="block">
-                  <span className="text-sm font-bold text-slate-700">
-                    Exact VM Name
-                  </span>
-
-                  <input
-                    required
-                    value={exactVmName}
-                    onChange={event =>
-                      setExactVmName(
-                        event.target.value,
-                      )
-                    }
-                    className="mt-2 h-11 w-full rounded-lg border border-slate-300 px-4 font-mono"
-                  />
-                </label>
-
-                <div>
-                  <p className="text-sm font-bold text-slate-700">
-                    VM Configuration Folder
-                  </p>
-
-                  <div className="mt-2 flex gap-2">
-                    <input
-                      readOnly
-                      value={selectedFolder}
-                      className="h-11 min-w-0 flex-1 rounded-lg border border-slate-300 bg-slate-50 px-4 text-sm"
-                    />
-
-                    <button
-                      type="button"
-                      onClick={openFolderBrowser}
-                      className="h-11 rounded-lg bg-slate-900 px-4 font-bold text-white"
-                    >
-                      Browse Mac Mini
-                    </button>
-                  </div>
-                </div>
-
-                <button
-                  disabled={
-                    submitting
-                    || !practiceId
-                    || !fabricId
-                    || !exactVmName.trim()
-                    || !selectedFolder
-                    || !folderValidated
-                  }
-                  className="h-11 w-full rounded-lg bg-blue-700 font-bold text-white disabled:opacity-50"
-                >
-                  {submitting
-                    ? 'Saving Changes...'
-                    : 'Save Changes'}
-                </button>
-              </form>
+            {success && (
+              <div className="mb-5 flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
+                <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" />
+                {success}
+              </div>
             )}
 
-            {(
-              actionDialog === 'disable'
-              || actionDialog === 'enable'
-            ) && (
-              <div className="p-6">
-                <p className="text-sm leading-6 text-slate-600">
-                  {actionDialog === 'disable'
-                    ? 'Disabled VMs are hidden from future User bookings. Existing records and audit history remain available.'
-                    : 'The Mac Mini Terraform folder will be validated before this VM is enabled again.'}
-                </p>
+            <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+              <div className="flex flex-col gap-4 border-b border-slate-200 p-5 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h2 className="text-lg font-bold text-slate-950">
+                    Approved VMs
+                  </h2>
 
-                <label className="mt-5 block">
-                  <span className="text-sm font-bold text-slate-700">
-                    Reason
-                  </span>
-
-                  <textarea
-                    rows={4}
-                    value={actionReason}
-                    onChange={event =>
-                      setActionReason(
-                        event.target.value,
-                      )
-                    }
-                    className="mt-2 w-full rounded-lg border border-slate-300 p-4"
-                    placeholder="Enter the reason for this change"
-                  />
-                </label>
+                  <p className="mt-1 text-sm text-slate-600">
+                    Register VM names and select their Terraform folders
+                    directly from the Mac Mini.
+                  </p>
+                </div>
 
                 <button
                   type="button"
-                  disabled={
-                    submitting
-                    || actionReason.trim()
-                      .length < 3
-                  }
-                  onClick={changeVmStatus}
-                  className={[
-                    'mt-5 h-11 w-full rounded-lg font-bold text-white disabled:opacity-50',
-                    actionDialog === 'disable'
-                      ? 'bg-amber-700'
-                      : 'bg-emerald-700',
-                  ].join(' ')}
+                  onClick={() => {
+                    resetForm();
+                    setModalOpen(true);
+                  }}
+                  className="flex h-11 items-center justify-center gap-2 rounded-lg bg-blue-700 px-5 font-bold text-white hover:bg-blue-800"
                 >
-                  {submitting
-                    ? 'Processing...'
-                    : actionDialog === 'disable'
-                      ? 'Disable Approved VM'
-                      : 'Enable Approved VM'}
+                  <Plus className="h-5 w-5" />
+                  Register VM
                 </button>
               </div>
-            )}
-          </section>
-        </div>
-      )}
 
-      {browserOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4">
-          <section className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 p-5">
-              <div>
-                <h2 className="text-xl font-bold text-slate-950">
-                  Browse All Mac Mini Folders
-                </h2>
-
-                <p className="mt-1 text-sm text-slate-500">
-                  Browse folders and files on the Mac Mini, then select the folder containing the Terraform configuration.
-                </p>
+              <div className="border-b border-slate-200 p-5">
+                <button
+                  type="button"
+                  onClick={loadData}
+                  className="flex h-11 items-center gap-2 rounded-lg border border-slate-300 px-4 font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  <RefreshCw className="h-4 w-4" />
+                  Refresh
+                </button>
               </div>
 
-              <button
-                type="button"
-                onClick={() =>
-                  setBrowserOpen(false)
-                }
-                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
+              {loading ? (
+                <div className="p-12 text-center text-slate-500">
+                  Loading Approved VMs...
+                </div>
+              ) : approvedVms.length === 0 ? (
+                <div className="p-12 text-center">
+                  <Server className="mx-auto h-10 w-10 text-slate-300" />
 
-            <div className="min-h-0 flex-1 overflow-y-auto p-5">
-              {!browserData ? (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {roots.map(root => (
-                    <button
-                      key={root.path}
-                      type="button"
-                      onClick={() =>
-                        browseFolder(root.path)
-                      }
-                      className="flex items-center gap-3 rounded-lg border border-slate-200 p-4 text-left hover:border-blue-400 hover:bg-blue-50"
-                    >
-                      <Folder className="h-6 w-6 text-blue-700" />
-
-                      <div className="min-w-0">
-                        <p className="font-bold text-slate-900">
-                          {root.name}
-                        </p>
-
-                        <p className="mt-1 truncate text-xs text-slate-500">
-                          {root.path}
-                        </p>
-                      </div>
-                    </button>
-                  ))}
+                  <p className="mt-3 font-bold text-slate-800">
+                    No Approved VMs registered
+                  </p>
                 </div>
               ) : (
-                <>
-                  <div className="rounded-lg bg-slate-100 p-3 font-mono text-xs text-slate-700">
-                    {browserData.currentPath}
-                  </div>
+                <div className="divide-y divide-slate-200">
+                  {approvedVms.map((vm) => (
+                    <article
+                      key={vm.template_id}
+                      className="p-5 hover:bg-slate-50"
+                    >
+                      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                        <div>
+                          <h3 className="font-bold text-slate-950">
+                            {vm.display_name}
+                          </h3>
 
-                  {browserData.parentPath && (
+                          <p className="mt-1 text-sm text-slate-600">
+                            {vm.practice_name}
+                            {"  •  "}
+                            {vm.fabric_name}
+                          </p>
+
+                          <p className="mt-2 font-mono text-xs text-blue-700">
+                            VM: {vm.vm_system_name}
+                          </p>
+
+                          <p className="mt-2 break-all font-mono text-xs text-slate-500">
+                            {vm.configuration_folder}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                          <span
+                            className={[
+                              "rounded-full px-3 py-1 text-xs font-bold",
+                              vm.enabled === 1
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-amber-100 text-amber-800",
+                            ].join(" ")}
+                          >
+                            {vm.enabled === 1 ? "ENABLED" : "DISABLED"}
+                          </span>
+
+                          <button
+                            type="button"
+                            onClick={() => openDetails(vm)}
+                            className="rounded-lg border border-slate-300 p-2 text-slate-600 hover:bg-slate-100"
+                            title="View Approved VM details"
+                          >
+                            <Info className="h-4 w-4" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => openEdit(vm)}
+                            className="rounded-lg border border-blue-200 p-2 text-blue-700 hover:bg-blue-50"
+                            title="Edit Approved VM"
+                          >
+                            <Edit3 className="h-4 w-4" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => openStatusAction(vm)}
+                            className={[
+                              "rounded-lg border p-2",
+                              vm.enabled === 1
+                                ? "border-amber-200 text-amber-700 hover:bg-amber-50"
+                                : "border-emerald-200 text-emerald-700 hover:bg-emerald-50",
+                            ].join(" ")}
+                            title={
+                              vm.enabled === 1
+                                ? "Disable Approved VM"
+                                : "Enable Approved VM"
+                            }
+                          >
+                            {vm.enabled === 1 ? (
+                              <Ban className="h-4 w-4" />
+                            ) : (
+                              <RotateCcw className="h-4 w-4" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {modalOpen && (
+              <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/60 p-4">
+                <section className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-xl bg-white shadow-2xl">
+                  <div className="flex items-center justify-between border-b border-slate-200 p-5">
+                    <div>
+                      <h2 className="text-xl font-bold text-slate-950">
+                        Register VM
+                      </h2>
+
+                      <p className="mt-1 text-sm text-slate-500">
+                        Select the configuration folder by browsing the Mac
+                        Mini.
+                      </p>
+                    </div>
+
                     <button
                       type="button"
-                      onClick={() =>
-                        browseFolder(
-                          browserData.parentPath
-                          || '',
-                        )
-                      }
-                      className="mt-4 flex items-center gap-2 rounded-lg border border-slate-300 px-4 py-2 font-bold text-slate-700"
+                      onClick={closeRegistration}
+                      className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
                     >
-                      <ChevronLeft className="h-4 w-4" />
-                      Parent folder
+                      <X className="h-5 w-5" />
                     </button>
-                  )}
-
-                  <div className="mt-4 space-y-2">
-                    {browserData.directories.map(
-                      directory => (
-                        <button
-                          key={directory.path}
-                          type="button"
-                          onClick={() =>
-                            browseFolder(
-                              directory.path,
-                            )
-                          }
-                          className="flex w-full items-center gap-3 rounded-lg border border-slate-200 p-4 text-left hover:border-blue-400 hover:bg-blue-50"
-                        >
-                          <Folder className="h-5 w-5 text-blue-700" />
-
-                          <span className="font-semibold text-slate-800">
-                            {directory.name}
-                          </span>
-                        </button>
-                      ),
-                    )}
-
-                    {browserData.directories.length
-                      === 0 && (
-                      <p className="rounded-lg bg-slate-50 p-5 text-center text-sm text-slate-500">
-                        No readable subfolders.
-                      </p>
-                    )}
                   </div>
 
-                  {browserData.files.length > 0 && (
-                    <div className="mt-5">
-                      <h3 className="text-sm font-bold text-slate-700">
-                        Files
-                      </h3>
+                  <form onSubmit={registerVm} className="space-y-5 p-6">
+                    <label className="block">
+                      <span className="text-sm font-bold text-slate-700">
+                        Practice
+                      </span>
 
-                      <div className="mt-2 divide-y divide-slate-200 rounded-lg border border-slate-200">
-                        {browserData.files.map(file => (
-                          <div
-                            key={file.path}
-                            className="flex items-center justify-between gap-3 p-3"
+                      <select
+                        required
+                        value={practiceId}
+                        onChange={(event) => {
+                          setPracticeId(event.target.value);
+                          setFabricId("");
+                        }}
+                        className="mt-2 h-11 w-full rounded-lg border border-slate-300 px-4"
+                      >
+                        <option value="">Select Practice</option>
+
+                        {practices.map((practice) => (
+                          <option
+                            key={practice.practice_id}
+                            value={practice.practice_id}
                           >
-                            <span className="break-all font-mono text-xs text-slate-700">
-                              {file.name}
-                            </span>
-
-                            {file.hidden && (
-                              <span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-bold text-slate-600">
-                                HIDDEN
-                              </span>
-                            )}
-                          </div>
+                            {practice.name}
+                          </option>
                         ))}
+                      </select>
+                    </label>
+
+                    <label className="block">
+                      <span className="text-sm font-bold text-slate-700">
+                        Fabric
+                      </span>
+
+                      <select
+                        required
+                        value={fabricId}
+                        disabled={!practiceId}
+                        onChange={(event) => setFabricId(event.target.value)}
+                        className="mt-2 h-11 w-full rounded-lg border border-slate-300 px-4 disabled:bg-slate-100"
+                      >
+                        <option value="">Select Stream</option>
+
+                        {availableFabrics.map((fabric) => (
+                          <option
+                            key={fabric.fabric_id}
+                            value={fabric.fabric_id}
+                          >
+                            {fabric.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {folderValidated && (
+                      <label className="block">
+                        <span className="text-sm font-bold text-slate-700">
+                          Detected VM Name
+                        </span>
+
+                        {detectedVmNames.length === 1 ? (
+                          <input
+                            readOnly
+                            value={exactVmName}
+                            className="mt-2 h-11 w-full rounded-lg border border-emerald-300 bg-emerald-50 px-4 font-mono text-emerald-900"
+                          />
+                        ) : (
+                          <select
+                            required
+                            value={exactVmName}
+                            onChange={(event) =>
+                              setExactVmName(event.target.value)
+                            }
+                            className="mt-2 h-11 w-full rounded-lg border border-slate-300 px-4 font-mono"
+                          >
+                            <option value="">Select detected VM</option>
+
+                            {detectedVmNames.map((vm) => (
+                              <option
+                                key={[
+                                  vm.sourceFile,
+                                  vm.resourceName,
+                                  vm.name,
+                                ].join(":")}
+                                value={vm.name}
+                              >
+                                {vm.name}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+
+                        <p className="mt-2 text-xs leading-5 text-slate-500">
+                          Detected from the selected Terraform folder. The VM
+                          name is not entered manually.
+                        </p>
+                      </label>
+                    )}
+
+                    <div>
+                      <p className="text-sm font-bold text-slate-700">
+                        VM Configuration Folder
+                      </p>
+
+                      <div className="mt-2 flex gap-2">
+                        <input
+                          readOnly
+                          value={selectedFolder}
+                          placeholder="No Mac Mini folder selected"
+                          className="h-11 min-w-0 flex-1 rounded-lg border border-slate-300 bg-slate-50 px-4 text-sm"
+                        />
+
+                        <button
+                          type="button"
+                          onClick={openFolderBrowser}
+                          disabled={browserLoading}
+                          className="flex h-11 items-center gap-2 rounded-lg bg-slate-900 px-4 font-bold text-white"
+                        >
+                          <FolderOpen className="h-5 w-5" />
+                          Browse All Mac Mini Folders
+                        </button>
+                      </div>
+                    </div>
+
+                    {folderValidated && (
+                      <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
+                        <p className="font-bold">Folder validated</p>
+
+                        <p className="mt-2 break-all">{selectedFolder}</p>
+
+                        <p className="mt-2">
+                          Terraform files: {terraformFiles.join(", ")}
+                        </p>
+
+                        <p className="mt-2 break-all">
+                          State file: {stateFile || "Not created yet"}
+                        </p>
+                      </div>
+                    )}
+
+                    <button
+                      disabled={
+                        submitting ||
+                        !practiceId ||
+                        !fabricId ||
+                        !exactVmName.trim() ||
+                        !folderValidated
+                      }
+                      className="h-11 w-full rounded-lg bg-blue-700 font-bold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {submitting ? "Registering VM..." : "Register VM"}
+                    </button>
+                  </form>
+                </section>
+              </div>
+            )}
+
+            {selectedVm && actionDialog && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4">
+                <section className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl bg-white shadow-2xl">
+                  <div className="flex items-center justify-between border-b border-slate-200 p-5">
+                    <h2 className="text-xl font-bold text-slate-950">
+                      {actionDialog === "details"
+                        ? "Approved VM Details"
+                        : actionDialog === "edit"
+                          ? "Edit Approved VM"
+                          : actionDialog === "disable"
+                            ? "Disable Approved VM"
+                            : "Enable Approved VM"}
+                    </h2>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeActionDialog();
+                        resetForm();
+                      }}
+                      className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
+                    >
+                      <X className="h-5 w-5" />
+                    </button>
+                  </div>
+
+                  {actionDialog === "details" && (
+                    <div className="space-y-5 p-6">
+                      <div>
+                        <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                          Exact VM Name
+                        </p>
+
+                        <p className="mt-1 font-mono font-bold text-slate-950">
+                          {selectedVm.vm_system_name}
+                        </p>
+                      </div>
+
+                      <div className="grid gap-5 sm:grid-cols-2">
+                        <div>
+                          <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                            Practice
+                          </p>
+
+                          <p className="mt-1 font-semibold text-slate-900">
+                            {selectedVm.practice_name}
+                          </p>
+                        </div>
+
+                        <div>
+                          <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                            Stream
+                          </p>
+
+                          <p className="mt-1 font-semibold text-slate-900">
+                            {selectedVm.fabric_name}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div>
+                        <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                          Configuration Folder
+                        </p>
+
+                        <p className="mt-1 break-all font-mono text-sm text-slate-700">
+                          {selectedVm.configuration_folder}
+                        </p>
+                      </div>
+
+                      <div>
+                        <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                          State File
+                        </p>
+
+                        <p className="mt-1 break-all font-mono text-sm text-slate-700">
+                          {selectedVm.state_file || "Not available"}
+                        </p>
+                      </div>
+
+                      <div>
+                        <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                          Status
+                        </p>
+
+                        <p className="mt-1 font-bold text-slate-900">
+                          {selectedVm.enabled === 1 ? "ENABLED" : "DISABLED"}
+                        </p>
                       </div>
                     </div>
                   )}
 
-                  <div
-                    className={[
-                      'mt-5 rounded-lg border p-4 text-sm',
-                      browserData.selectable
-                        ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-                        : 'border-amber-200 bg-amber-50 text-amber-900',
-                    ].join(' ')}
-                  >
-                    {browserData.selectable
-                      ? `VM detected: ${browserData.detectedVmNames.map(item => item.name).join(', ')}`
-                      : browserData.containsTerraformConfiguration
-                        ? 'Terraform files were found, but an exact Multipass VM name could not be resolved.'
-                        : 'This folder does not contain a Terraform .tf file.'}
+                  {actionDialog === "edit" && (
+                    <form onSubmit={saveVmChanges} className="space-y-5 p-6">
+                      <label className="block">
+                        <span className="text-sm font-bold text-slate-700">
+                          Practice
+                        </span>
+
+                        <select
+                          required
+                          value={practiceId}
+                          onChange={(event) => {
+                            setPracticeId(event.target.value);
+                            setFabricId("");
+                          }}
+                          className="mt-2 h-11 w-full rounded-lg border border-slate-300 px-4"
+                        >
+                          <option value="">Select Practice</option>
+
+                          {practices.map((practice) => (
+                            <option
+                              key={practice.practice_id}
+                              value={practice.practice_id}
+                            >
+                              {practice.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label className="block">
+                        <span className="text-sm font-bold text-slate-700">
+                          Stream
+                        </span>
+
+                        <select
+                          required
+                          value={fabricId}
+                          onChange={(event) => setFabricId(event.target.value)}
+                          className="mt-2 h-11 w-full rounded-lg border border-slate-300 px-4"
+                        >
+                          <option value="">Select Stream</option>
+
+                          {availableFabrics.map((fabric) => (
+                            <option
+                              key={fabric.fabric_id}
+                              value={fabric.fabric_id}
+                            >
+                              {fabric.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label className="block">
+                        <span className="text-sm font-bold text-slate-700">
+                          Exact VM Name
+                        </span>
+
+                        <input
+                          required
+                          value={exactVmName}
+                          onChange={(event) =>
+                            setExactVmName(event.target.value)
+                          }
+                          className="mt-2 h-11 w-full rounded-lg border border-slate-300 px-4 font-mono"
+                        />
+                      </label>
+
+                      <div>
+                        <p className="text-sm font-bold text-slate-700">
+                          VM Configuration Folder
+                        </p>
+
+                        <div className="mt-2 flex gap-2">
+                          <input
+                            readOnly
+                            value={selectedFolder}
+                            className="h-11 min-w-0 flex-1 rounded-lg border border-slate-300 bg-slate-50 px-4 text-sm"
+                          />
+
+                          <button
+                            type="button"
+                            onClick={openFolderBrowser}
+                            className="h-11 rounded-lg bg-slate-900 px-4 font-bold text-white"
+                          >
+                            Browse Mac Mini
+                          </button>
+                        </div>
+                      </div>
+
+                      <button
+                        disabled={
+                          submitting ||
+                          !practiceId ||
+                          !fabricId ||
+                          !exactVmName.trim() ||
+                          !selectedFolder ||
+                          !folderValidated
+                        }
+                        className="h-11 w-full rounded-lg bg-blue-700 font-bold text-white disabled:opacity-50"
+                      >
+                        {submitting ? "Saving Changes..." : "Save Changes"}
+                      </button>
+                    </form>
+                  )}
+
+                  {(actionDialog === "disable" ||
+                    actionDialog === "enable") && (
+                    <div className="p-6">
+                      <p className="text-sm leading-6 text-slate-600">
+                        {actionDialog === "disable"
+                          ? "Disabled VMs are hidden from future User bookings. Existing records and audit history remain available."
+                          : "The Mac Mini Terraform folder will be validated before this VM is enabled again."}
+                      </p>
+
+                      <label className="mt-5 block">
+                        <span className="text-sm font-bold text-slate-700">
+                          Reason
+                        </span>
+
+                        <textarea
+                          rows={4}
+                          value={actionReason}
+                          onChange={(event) =>
+                            setActionReason(event.target.value)
+                          }
+                          className="mt-2 w-full rounded-lg border border-slate-300 p-4"
+                          placeholder="Enter the reason for this change"
+                        />
+                      </label>
+
+                      <button
+                        type="button"
+                        disabled={submitting || actionReason.trim().length < 3}
+                        onClick={changeVmStatus}
+                        className={[
+                          "mt-5 h-11 w-full rounded-lg font-bold text-white disabled:opacity-50",
+                          actionDialog === "disable"
+                            ? "bg-amber-700"
+                            : "bg-emerald-700",
+                        ].join(" ")}
+                      >
+                        {submitting
+                          ? "Processing..."
+                          : actionDialog === "disable"
+                            ? "Disable Approved VM"
+                            : "Enable Approved VM"}
+                      </button>
+                    </div>
+                  )}
+                </section>
+              </div>
+            )}
+
+            {browserOpen && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4">
+                <section className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
+                  <div className="flex items-center justify-between border-b border-slate-200 p-5">
+                    <div>
+                      <h2 className="text-xl font-bold text-slate-950">
+                        Browse All Mac Mini Folders
+                      </h2>
+
+                      <p className="mt-1 text-sm text-slate-500">
+                        Browse folders and files on the Mac Mini, then select
+                        the folder containing the Terraform configuration.
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setBrowserOpen(false)}
+                      className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
+                    >
+                      <X className="h-5 w-5" />
+                    </button>
                   </div>
-                </>
-              )}
-            </div>
 
-            <div className="flex justify-end gap-3 border-t border-slate-200 p-5">
-              <button
-                type="button"
-                onClick={() =>
-                  setBrowserOpen(false)
-                }
-                className="h-10 rounded-lg border border-slate-300 px-4 font-bold text-slate-700"
-              >
-                Cancel
-              </button>
+                  <div className="min-h-0 flex-1 overflow-y-auto p-5">
+                    {!browserData ? (
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {roots.map((root) => (
+                          <button
+                            key={root.path}
+                            type="button"
+                            onClick={() => browseFolder(root.path)}
+                            className="flex items-center gap-3 rounded-lg border border-slate-200 p-4 text-left hover:border-blue-400 hover:bg-blue-50"
+                          >
+                            <Folder className="h-6 w-6 text-blue-700" />
 
-              <button
-                type="button"
-                disabled={
-                  !browserData
-                  || !browserData.selectable
-                }
-                onClick={selectCurrentFolder}
-                className="h-10 rounded-lg bg-blue-700 px-5 font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                Select This Folder
-              </button>
-            </div>
-          </section>
-        </div>
-      )}
+                            <div className="min-w-0">
+                              <p className="font-bold text-slate-900">
+                                {root.name}
+                              </p>
+
+                              {Boolean(root.terraformFiles?.length) && (
+                                <div className="mt-3">
+                                  <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                                    Terraform files
+                                  </p>
+
+                                  <div className="mt-2 flex flex-wrap gap-2">
+                                    {root.terraformFiles?.map((fileName) => (
+                                      <span
+                                        key={fileName}
+                                        className="rounded-md bg-blue-50 px-2 py-1 font-mono text-xs font-semibold text-blue-800"
+                                      >
+                                        {fileName}
+                                      </span>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+
+                              {Boolean(root.detectedVmNames?.length) && (
+                                <div className="mt-3 rounded-md bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+                                  <span className="font-bold">
+                                    Detected VM:
+                                  </span>{" "}
+                                  {root.detectedVmNames
+                                    ?.map((item) => item.name)
+                                    .join(", ")}
+                                </div>
+                              )}
+
+                              {!root.detectedVmNames?.length &&
+                                Boolean(root.unresolvedVmNames?.length) && (
+                                  <div className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                                    VM name uses a Terraform expression and
+                                    requires confirmation.
+                                  </div>
+                                )}
+
+                              <p className="mt-1 truncate text-xs text-slate-500">
+                                {root.path}
+                              </p>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <>
+                        <div className="rounded-lg bg-slate-100 p-3 font-mono text-xs text-slate-700">
+                          {browserData.currentPath}
+                        </div>
+
+                        {browserData.parentPath && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              browseFolder(browserData.parentPath || "")
+                            }
+                            className="mt-4 flex items-center gap-2 rounded-lg border border-slate-300 px-4 py-2 font-bold text-slate-700"
+                          >
+                            <ChevronLeft className="h-4 w-4" />
+                            Parent folder
+                          </button>
+                        )}
+
+                        <div className="mt-4 space-y-2">
+                          {browserData.directories.map((directory) => (
+                            <div
+                              key={directory.path}
+                              className="flex w-full items-center gap-3 rounded-lg border border-slate-200 p-3 hover:border-blue-400 hover:bg-blue-50"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => browseFolder(directory.path)}
+                                disabled={browserLoading}
+                                className="flex min-w-0 flex-1 items-center gap-3 text-left disabled:cursor-wait disabled:opacity-60"
+                                title={`Open ${directory.name}`}
+                              >
+                                <Folder className="h-5 w-5 shrink-0 text-blue-700" />
+
+                                <span className="truncate font-semibold text-slate-800">
+                                  {directory.name}
+                                </span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => selectFolder(directory.path)}
+                                disabled={browserLoading}
+                                className="shrink-0 rounded-lg bg-blue-700 px-4 py-2 text-sm font-bold text-white hover:bg-blue-800 disabled:cursor-wait disabled:opacity-50"
+                              >
+                                Select
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => browseFolder(directory.path)}
+                                disabled={browserLoading}
+                                className="shrink-0 rounded-lg border border-slate-300 px-4 py-2 text-sm font-bold text-slate-700 hover:bg-white disabled:cursor-wait disabled:opacity-50"
+                              >
+                                Open
+                              </button>
+                            </div>
+                          ))}
+
+                          {browserData.directories.length === 0 && (
+                            <p className="rounded-lg bg-slate-50 p-5 text-center text-sm text-slate-500">
+                              No readable subfolders.
+                            </p>
+                          )}
+                        </div>
+
+                        {browserData.files.length > 0 && (
+                          <div className="mt-5">
+                            <h3 className="text-sm font-bold text-slate-700">
+                              Files
+                            </h3>
+
+                            <div className="mt-2 divide-y divide-slate-200 rounded-lg border border-slate-200">
+                              {browserData.files.map((file) => (
+                                <div
+                                  key={file.path}
+                                  className="flex items-center justify-between gap-3 p-3"
+                                >
+                                  <span className="break-all font-mono text-xs text-slate-700">
+                                    {file.name}
+                                  </span>
+
+                                  {file.hidden && (
+                                    <span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-bold text-slate-600">
+                                      HIDDEN
+                                    </span>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        <div
+                          className={[
+                            "mt-5 rounded-lg border p-4 text-sm",
+                            browserData.selectable
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                              : "border-amber-200 bg-amber-50 text-amber-900",
+                          ].join(" ")}
+                        >
+                          {browserData.selectable
+                            ? `VM detected: ${browserData.detectedVmNames.map((item) => item.name).join(", ")}`
+                            : browserData.containsTerraformConfiguration
+                              ? "Terraform files were found, but an exact Multipass VM name could not be resolved."
+                              : "This folder does not contain a Terraform .tf file."}
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  <div className="flex justify-end gap-3 border-t border-slate-200 p-5">
+                    <button
+                      type="button"
+                      onClick={() => setBrowserOpen(false)}
+                      className="h-10 rounded-lg border border-slate-300 px-4 font-bold text-slate-700"
+                    >
+                      Cancel
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={!browserData || browserLoading}
+                      onClick={selectCurrentFolder}
+                      className="h-10 rounded-lg bg-blue-700 px-5 font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      Select This Folder
+                    </button>
+                  </div>
+                </section>
+              </div>
+            )}
           </>
         )}
       </AdminPageTabs>
     </>
-  )
+  );
 }

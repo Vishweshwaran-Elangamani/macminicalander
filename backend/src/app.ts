@@ -1,4 +1,4 @@
-import express from "express";
+﻿import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import helmet from "helmet";
@@ -46,6 +46,8 @@ import { finalAdminCompatRouter } from "./routes/final-admin-compat.routes.js";
 import { adminCalendarFinalRouter } from "./routes/admin-calendar-final.routes.js";
 import { calendarMutationsRouter } from "./routes/calendar-mutations.routes.js";
 import { calendarConfigurationRouter } from "./routes/calendar-configuration.routes.js";
+import { teamHierarchyRouter } from "./routes/team-hierarchy.routes.js";
+import { conflictRequestRouter } from "./routes/conflict-request.routes.js";
 
 export const app = express();
 
@@ -124,6 +126,8 @@ app.use("/api/superadmin", systemOperationsRouter);
  * If they are mounted first, requests such as /api/user/dashboard enter
  * requireAdmin and return HTTP 403 before reaching userWorkspaceRouter.
  */
+app.use(conflictRequestRouter);
+app.use("/api/user", teamHierarchyRouter);
 app.use("/api/user", userWorkspaceRouter);
 
 app.use("/api/calendar-stream-options", calendarStreamOptionsRouter);
@@ -176,8 +180,27 @@ app.use(
       return;
     }
 
+    const message =
+      error instanceof Error ? error.message : "Internal Server Error";
+
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      (error as { code?: number }).code === 11000
+    ) {
+      response.status(409).json({
+        detail: "A record with the same unique value already exists.",
+      });
+      return;
+    }
+
     response.status(500).json({
-      detail: "Internal Server Error",
+      detail:
+        environment.NODE_ENV === "production"
+          ? "Internal Server Error"
+          : message,
     });
   },
 );
+
