@@ -543,7 +543,7 @@ export function AdminStreamsPage() {
                     {stream.maximumVms}
                     {' '}
                     enabled VMs
-                    {' • '}
+                    {'  •  '}
                     {stream.activeBookingCount}
                     {' '}
                     active booking(s)

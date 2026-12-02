@@ -452,6 +452,8 @@ function App() {
           <AdminStreamsPage />
         ) : activeAdminPage === "calendar" ? (
           <AdminCalendarPage />
+        ) : activeAdminPage === "bookings" ? (
+          <AdminCalendarPage />
         ) : activeAdminPage === "calendar-configuration" ? (
           <CalendarConfigurationPage />
         ) : activeAdminPage === "conflicts" ? (

@@ -180,8 +180,26 @@ app.use(
       return;
     }
 
+    const message =
+      error instanceof Error ? error.message : "Internal Server Error";
+
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      (error as { code?: number }).code === 11000
+    ) {
+      response.status(409).json({
+        detail: "A record with the same unique value already exists.",
+      });
+      return;
+    }
+
     response.status(500).json({
-      detail: "Internal Server Error",
+      detail:
+        environment.NODE_ENV === "production"
+          ? "Internal Server Error"
+          : message,
     });
   },
 );

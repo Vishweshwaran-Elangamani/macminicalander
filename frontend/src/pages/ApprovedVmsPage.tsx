@@ -739,7 +739,7 @@ export function ApprovedVmsPage() {
 
                           <p className="mt-1 text-sm text-slate-600">
                             {vm.practice_name}
-                            {" • "}
+                            {"  •  "}
                             {vm.fabric_name}
                           </p>
 

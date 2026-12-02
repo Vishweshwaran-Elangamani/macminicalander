@@ -536,7 +536,7 @@ export function AdminManagementWorkspace({
     if (page === "users") {
       return [readString(item, "email"), readString(item, "practice_name")]
         .filter(Boolean)
-        .join(" • ");
+        .join("  •  ");
     }
 
     if (page === "projects") {
@@ -549,7 +549,7 @@ export function AdminManagementWorkspace({
         readString(item, "project_name"),
       ]
         .filter(Boolean)
-        .join(" • ");
+        .join("  •  ");
     }
 
     if (page === "templates") {
@@ -558,7 +558,7 @@ export function AdminManagementWorkspace({
         readString(item, "expected_vm_name"),
       ]
         .filter(Boolean)
-        .join(" • ");
+        .join("  •  ");
     }
 
     return readString(item, "description");

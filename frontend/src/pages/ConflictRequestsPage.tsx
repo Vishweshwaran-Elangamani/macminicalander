@@ -210,7 +210,7 @@ export function ConflictRequestsPage({ user, admin = false }: Props) {
                 </p>
               </div>
               <div className="mt-4 rounded bg-slate-50 p-3 text-sm">
-                <b>Effective SLA:</b> {item.effectiveResponseMinutes} minutes ·{" "}
+                <b>Effective SLA:</b> {item.effectiveResponseMinutes} minutes · {" "}
                 <b>Escalates:</b> {new Date(item.escalateAt).toLocaleString()}
                 <br />
                 <b>Ends:</b> {new Date(item.expiresAt).toLocaleString()}

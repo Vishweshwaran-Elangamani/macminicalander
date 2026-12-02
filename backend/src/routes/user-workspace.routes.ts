@@ -797,13 +797,83 @@ userWorkspaceRouter.get("/dashboard", async (_req, res, next) => {
 userWorkspaceRouter.get("/bookings", async (_req, res, next) => {
   try {
     const user = current(res);
+    const reservations = await ReservationModel.find({
+      bookedByUserId: user.userId,
+      status: { $ne: "REMOVED" },
+    })
+      .sort({ startDate: -1, startTime: 1 })
+      .lean();
+
+    const [practices, streams, purposes, templates] = await Promise.all([
+      PracticeModel.find({
+        practiceId: {
+          $in: [...new Set(reservations.map((item: any) => item.practiceId))],
+        },
+      }).lean(),
+      StreamModel.find({
+        streamId: {
+          $in: [...new Set(reservations.map((item: any) => item.streamId))],
+        },
+      }).lean(),
+      CalendarPurposeModel.find({
+        purposeId: {
+          $in: [...new Set(reservations.map((item: any) => item.purposeId))],
+        },
+      }).lean(),
+      TemplateModel.find({
+        templateId: {
+          $in: [
+            ...new Set(
+              reservations.flatMap(
+                (item: any) => item.approvedVmIds ?? [],
+              ),
+            ),
+          ],
+        },
+      }).lean(),
+    ]);
+
+    const practiceMap = new Map(
+      practices.map((item: any) => [item.practiceId, item]),
+    );
+    const streamMap = new Map(
+      streams.map((item: any) => [item.streamId, item]),
+    );
+    const purposeMap = new Map(
+      purposes.map((item: any) => [item.purposeId, item]),
+    );
+    const templateMap = new Map(
+      templates.map((item: any) => [item.templateId, item]),
+    );
+
     res.json({
-      bookings: (
-        await ReservationModel.find({
-          bookedByUserId: user.userId,
-          status: { $ne: "REMOVED" },
-        }).sort({ startDate: 1, startTime: 1 })
-      ).map(bookingDto),
+      bookings: reservations.map((reservation: any) => {
+        const practice: any = practiceMap.get(reservation.practiceId);
+        const stream: any = streamMap.get(reservation.streamId);
+        const purpose: any = purposeMap.get(reservation.purposeId);
+        return {
+          ...bookingDto(reservation),
+          practice: {
+            practiceId: reservation.practiceId,
+            name: practice?.name ?? "Unknown Practice",
+          },
+          stream: {
+            streamId: reservation.streamId,
+            name: stream?.name ?? "Unknown Stream",
+          },
+          purpose: purpose?.name ?? "Booking",
+          vms: (reservation.approvedVmIds ?? []).map((templateId: string) => {
+            const template: any = templateMap.get(templateId);
+            return {
+              templateId,
+              vmName:
+                template?.expectedVmName ??
+                template?.displayName ??
+                "Approved VM",
+            };
+          }),
+        };
+      }),
     });
   } catch (e) {
     next(e);

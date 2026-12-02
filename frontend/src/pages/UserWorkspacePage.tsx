@@ -94,7 +94,7 @@ export function UserWorkspacePage({
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
     try {
-      const [o, b, d] = await Promise.all([
+      const [o, b, d, calendarResponse] = await Promise.all([
         fetch("/api/user/options", { credentials: "include" }),
         fetch("/api/user/bookings", { credentials: "include" }),
         fetch("/api/user/dashboard", { credentials: "include" }),
@@ -105,6 +105,7 @@ export function UserWorkspacePage({
       setOptions(await json(o));
       setBookings((await json(b)).bookings || []);
       setDays((await json(d)).days || []);
+      await json(calendarResponse);
     } catch (e) {
       setMessage(
         e instanceof Error ? e.message : "Unable to load User workspace.",
@@ -328,7 +329,13 @@ export function UserWorkspacePage({
       )}
       {page === "bookings" && (
         <section className="mt-6 space-y-3">
-          {bookings.map((b) => (
+          {bookings.length === 0 && !message && (
+              <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
+                <h2 className="text-lg font-bold text-slate-900">No bookings found</h2>
+                <p className="mt-2 text-sm text-slate-600">Bookings created by this account will appear here.</p>
+              </div>
+            )}
+            {bookings.map((b) => (
             <article
               key={b.bookingId}
               className="rounded-xl border bg-white p-5"
@@ -337,10 +344,10 @@ export function UserWorkspacePage({
                 <div>
                   <b>{b.stream.name}</b>
                   <p className="text-sm text-slate-600">
-                    {b.practice.name} Â· {b.vms.map((v) => v.vmName).join(", ")}
+                    {b.practice.name} · {b.vms.map((v) => v.vmName).join(", ")}
                   </p>
                   <p className="mt-1 text-sm">
-                    {b.startDate} to {b.endDate} Â·{" "}
+                    {b.startDate} to {b.endDate} · {" "}
                     {b.fullDay ? "Full day" : `${b.startTime} to ${b.endTime}`}
                   </p>
                 </div>
@@ -527,5 +534,6 @@ export function UserWorkspacePage({
         </div>
       )}
     </>
-  );
+  );  
 }
+

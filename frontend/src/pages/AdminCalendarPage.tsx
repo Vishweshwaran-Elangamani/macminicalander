@@ -1755,7 +1755,7 @@ export function AdminCalendarPage({
                     className={`grid w-full grid-cols-6 gap-3 border-l-4 p-4 text-left ${colors[b.status] || ""}`}
                   >
                     <b>
-                      {b.startDate} → {b.endDate}
+                      {b.startDate}  →  {b.endDate}
                     </b>
                     <span>
                       {b.createdBy?.fullName ||
@@ -1939,7 +1939,7 @@ export function AdminCalendarPage({
                   </button>
                 </div>
                 <div className="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm">
-                  <b>Occupied booking:</b> {selected.startDate} Â·{" "}
+                  <b>Occupied booking:</b> {selected.startDate} · {" "}
                   {selected.fullDay
                     ? "00:00 to 23:59"
                     : `${selected.startTime} to ${selected.endTime}`}
@@ -2007,7 +2007,7 @@ export function AdminCalendarPage({
                       <option value="">Select Priority</option>
                       {conflictPriorities.map((item) => (
                         <option key={item.priorityId} value={item.priorityId}>
-                          {item.name} Â· score {item.score} Â· SLA{" "}
+                          {item.name} · score {item.score} · SLA{" "}
                           {item.responseMinutes} min
                         </option>
                       ))}

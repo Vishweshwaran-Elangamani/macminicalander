@@ -98,13 +98,20 @@ async function validateUniqueClassifiedMembers(
   );
   if (!classified.length) return;
 
+  /*
+   * Classification uniqueness is scoped to
+   * Practice + Stream + Level, never to the User globally.
+   * The same User may therefore be PRIMARY in multiple Streams.
+   */
   const documents = await UserAssignmentModel.find({
     userId: { $ne: userId },
     assignments: {
       $elemMatch: {
-        assignmentLevel: {
-          $in: ["PRIMARY", "SECONDARY", "TERTIARY"],
-        },
+        $or: classified.map((item) => ({
+          practiceId: item.practiceId,
+          streamId: item.streamId,
+          assignmentLevel: item.assignmentLevel,
+        })),
       },
     },
   }).lean();
@@ -307,7 +314,10 @@ finalAdminCompatRouter.post("/completion/users", async (q, r, n) => {
       temporary_password: pass,
     });
   } catch (e: any) {
-    if (e?.message?.startsWith("Selected")) {
+    if (
+      e?.message?.startsWith("Selected") ||
+      e?.message?.includes("member is already assigned")
+    ) {
       r.status(422).json({ detail: e.message });
       return;
     }
@@ -344,7 +354,10 @@ async function update(q: any, r: Response, n: any) {
     const out = (await users()).find((x: any) => x.userId === user.userId);
     r.json({ message: "User updated successfully.", ...responseUser(out) });
   } catch (e: any) {
-    if (e?.message?.startsWith("Selected")) {
+    if (
+      e?.message?.startsWith("Selected") ||
+      e?.message?.includes("member is already assigned")
+    ) {
       r.status(422).json({ detail: e.message });
       return;
     }

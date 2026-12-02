@@ -934,7 +934,7 @@ export function ProfessionalCalendarGrid({
                         <span className="mt-0.5 block truncate text-[11px] font-medium opacity-80">
                           {gridPracticeName(booking)}
 
-                          {booking.purpose ? ` Â· ${booking.purpose}` : ""}
+                          {booking.purpose ? ` · ${booking.purpose}` : ""}
                         </span>
 
                         {booking.fullDay ||
@@ -960,7 +960,7 @@ export function ProfessionalCalendarGrid({
                           gridStreamName(booking) === "All Streams") && (
                           <span className="mt-1 inline-flex rounded-md border border-blue-300 bg-blue-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-blue-900">
                             {booking.status === "REMOVED_BLOCKED"
-                              ? "Admin occupied Â· blocked"
+                              ? "Admin occupied · blocked"
                               : "Admin occupied"}
                           </span>
                         )}
@@ -1032,7 +1032,7 @@ export function ProfessionalCalendarGrid({
                 className="absolute right-3 top-3 z-20 flex h-9 w-9 items-center justify-center rounded-full border border-slate-300 bg-white text-2xl font-bold leading-none text-slate-600 shadow-md transition hover:border-red-300 hover:bg-red-50 hover:text-red-700 focus:outline-none focus:ring-2 focus:ring-red-400"
               >
                 <span aria-hidden="true" className="-mt-0.5">
-                  Ã—
+                  —
                 </span>
               </button>
 
