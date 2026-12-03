@@ -282,9 +282,21 @@ textarea {
 }
 
 main > div {
-  animation: rise-in 0.35s ease both;
+  /* "backwards", not "both": a filled-forward transform animation would make
+     this box the containing block for every fixed dialog inside it, so the
+     dialog overlay would only cover the page content instead of the screen. */
+  animation: rise-in 0.35s ease backwards;
 }
 
 .toast-in {
   animation: toast-in 0.22s ease both;
+}
+
+/* Clearer field borders (a base-layer rule, so error/colour utilities still win) */
+@layer base {
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    border-color: var(--color-slate-300);
+  }
 }

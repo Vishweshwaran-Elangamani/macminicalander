@@ -74,12 +74,33 @@ function restoredPage<Page extends string>(
   allowed: Page[],
   fallback: Page,
 ): Page {
-  const stored = window.localStorage.getItem(key);
+  let stored: string | null = null;
+  try {
+    stored = window.localStorage.getItem(key);
+  } catch {
+    /* storage blocked: start on the default page */
+  }
   return stored && allowed.includes(stored as Page)
     ? (stored as Page)
     : fallback;
 }
 
+
+function remember(key: string, value: string) {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    /* remembering the page is optional */
+  }
+}
+
+function forget(...keys: string[]) {
+  try {
+    keys.forEach((k) => window.localStorage.removeItem(k));
+  } catch {
+    /* nothing to clear */
+  }
+}
 
 function LoadingScreen() {
   return (
@@ -193,15 +214,15 @@ function App() {
   const [changingPassword, setChangingPassword] = useState(false);
 
   useEffect(() => {
-    window.localStorage.setItem("fabric-control:superadmin-page", activePage);
+    remember("fabric-control:superadmin-page", activePage);
   }, [activePage]);
 
   useEffect(() => {
-    window.localStorage.setItem("fabric-control:admin-page", activeAdminPage);
+    remember("fabric-control:admin-page", activeAdminPage);
   }, [activeAdminPage]);
 
   useEffect(() => {
-    window.localStorage.setItem("fabric-control:user-page", activeUserPage);
+    remember("fabric-control:user-page", activeUserPage);
   }, [activeUserPage]);
 
   async function refreshApplication() {
@@ -251,66 +272,26 @@ function App() {
   }
 
   useEffect(() => {
-    let active = true;
-
-    Promise.all([
-      fetch("/api/setup/status", {
-        credentials: "include",
-      }),
-      fetch("/api/auth/session", {
-        credentials: "include",
-      }),
-    ])
-      .then(async ([setupResponse, sessionResponse]) => {
-        if (!setupResponse.ok || !sessionResponse.ok) {
-          throw new Error("Unable to load application session.");
-        }
-
-        const setup = (await setupResponse.json()) as SetupStatus;
-
-        const session = (await sessionResponse.json()) as SessionResponse;
-
-        if (!active) {
-          return;
-        }
-
-        setSetupRequired(setup.setupRequired);
-
-        setUser(session.authenticated ? session.user : null);
-
-        setError("");
-      })
-      .catch((requestError) => {
-        if (!active) {
-          return;
-        }
-
-        setError(
-          requestError instanceof Error
-            ? requestError.message
-            : "Unable to load application.",
-        );
-      })
-      .finally(() => {
-        if (active) {
-          setLoading(false);
-        }
-      });
-
-    return () => {
-      active = false;
-    };
+    void refreshApplication();
+    // run once on first load
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function logout() {
-    await fetch("/api/auth/logout", {
-      method: "POST",
-      credentials: "include",
-    });
+    try {
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "include",
+      });
+    } catch {
+      /* the server could not be reached: still sign out on this screen */
+    }
 
-    window.localStorage.removeItem("fabric-control:superadmin-page");
-    window.localStorage.removeItem("fabric-control:admin-page");
-    window.localStorage.removeItem("fabric-control:user-page");
+    forget(
+      "fabric-control:superadmin-page",
+      "fabric-control:admin-page",
+      "fabric-control:user-page",
+    );
     setUser(null);
     setActivePage("dashboard");
     setActiveAdminPage("dashboard");
@@ -352,10 +333,11 @@ function App() {
     return <LoginPage onLogin={setUser} />;
   }
 
-  if (changingPassword || user.mustChangePassword) {
+  if (user.mustChangePassword) {
     return (
       <ChangePasswordPage
-        onCancel={() => setChangingPassword(false)}
+        forced
+        onCancel={() => undefined}
         onPasswordChanged={() => {
           setChangingPassword(false);
           setUser(null);
@@ -363,6 +345,17 @@ function App() {
       />
     );
   }
+
+  // Voluntary change: shown as a dialog over the page the user is on.
+  const passwordDialog = changingPassword ? (
+    <ChangePasswordPage
+      onCancel={() => setChangingPassword(false)}
+      onPasswordChanged={() => {
+        setChangingPassword(false);
+        setUser(null);
+      }}
+    />
+  ) : null;
 
   if (user.role === "ADMIN") {
     const adminPageDetails: Record<
@@ -434,6 +427,7 @@ function App() {
     const details = adminPageDetails[activeAdminPage];
 
     return (
+      <>
       <AdminShell
         user={user}
         activePage={activeAdminPage}
@@ -496,11 +490,14 @@ function App() {
           </section>
         )}
       </AdminShell>
+      {passwordDialog}
+      </>
     );
   }
 
   if (user.role === "USER") {
     return (
+      <>
       <UserShell
         user={user}
         activePage={activeUserPage}
@@ -520,6 +517,8 @@ function App() {
           />
         )}
       </UserShell>
+      {passwordDialog}
+      </>
     );
   }
 
@@ -592,6 +591,7 @@ function App() {
   const details = pageDetails[activePage];
 
   return (
+    <>
     <SuperadminShell
       user={user}
       activePage={activePage}
@@ -636,6 +636,8 @@ function App() {
         </section>
       )}
     </SuperadminShell>
+    {passwordDialog}
+    </>
   );
 }
 
