@@ -1,9 +1,9 @@
+import { AuthLayout } from "../components/ui/AuthLayout";
 import { useState } from 'react'
 import {
   Eye,
   EyeOff,
   LockKeyhole,
-  ShieldCheck,
 } from 'lucide-react'
  
 type SetupProps = {
@@ -87,59 +87,14 @@ export function SuperadminSetup({
   }
  
   return (
-<div className="min-h-screen bg-slate-950 px-5 py-10">
-<div className="mx-auto grid min-h-[calc(100vh-5rem)] max-w-6xl overflow-hidden rounded-3xl border border-slate-800 bg-white shadow-2xl lg:grid-cols-[1.05fr_0.95fr]">
-<section className="hidden bg-gradient-to-br from-blue-700 via-blue-800 to-slate-950 p-12 text-white lg:flex lg:flex-col lg:justify-between">
-<div>
-<div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/10">
-<ShieldCheck className="h-8 w-8" />
-</div>
- 
-            <h1 className="mt-8 text-4xl font-bold leading-tight">
-              Mac Mini
-<br />
-              Fabric Control
-</h1>
- 
-            <p className="mt-5 max-w-md leading-7 text-blue-100">
-              Create the first Superadmin account for
-              the isolated Fabric Control application.
-</p>
-</div>
- 
-          <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
-<p className="text-sm font-bold text-emerald-300">
-              SAFE SETUP
-</p>
- 
-            <p className="mt-2 text-sm leading-6 text-blue-100">
-              This setup does not run Terraform,
-              Multipass, monitoring, enforcement, or
-              automatic deletion.
-</p>
-</div>
-</section>
- 
-        <section className="flex items-center p-6 sm:p-10 lg:p-12">
-<div className="w-full">
-<div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-50 text-blue-700 lg:hidden">
-<ShieldCheck className="h-7 w-7" />
-</div>
- 
-            <p className="mt-5 text-sm font-bold uppercase tracking-[0.18em] text-blue-700">
-              First-time setup
-</p>
- 
-            <h2 className="mt-2 text-3xl font-bold text-slate-950">
-              Create Superadmin
-</h2>
- 
-            <p className="mt-3 leading-7 text-slate-600">
-              The Superadmin manages Admin accounts,
-              SMTP settings, system controls, and
-              Admin audit activity.
-</p>
- 
+    <AuthLayout
+      tagline={['Set', 'up.', 'Start.']}
+      blurb="Create the first Superadmin account to start managing Admins, email settings, system controls and audit activity."
+      note="Safe setup: this does not run Terraform, Multipass, monitoring, enforcement or automatic deletion."
+      eyebrow="First-time setup"
+      title="Create Superadmin"
+      subtitle="The Superadmin manages Admin accounts, SMTP settings, system controls and Admin audit activity."
+    >
             {error && (
 <div className="mt-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
                 {error}
@@ -147,7 +102,7 @@ export function SuperadminSetup({
             )}
  
             <form
-              className="mt-7 space-y-5"
+              className="mt-6 space-y-5"
               onSubmit={submit}
 >
 <label className="block">
@@ -162,7 +117,7 @@ export function SuperadminSetup({
                   onChange={event =>
                     setFullName(event.target.value)
                   }
-                  className="mt-2 w-full rounded-xl border border-slate-300 px-4 py-3 outline-none transition focus:border-blue-600 focus:ring-4 focus:ring-blue-100"
+                  className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 outline-none"
                   placeholder="Enter full name"
                 />
 </label>
@@ -180,7 +135,7 @@ export function SuperadminSetup({
                   onChange={event =>
                     setEmail(event.target.value)
                   }
-                  className="mt-2 w-full rounded-xl border border-slate-300 px-4 py-3 outline-none transition focus:border-blue-600 focus:ring-4 focus:ring-blue-100"
+                  className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 outline-none"
                   placeholder="name@company.com"
                 />
 </label>
@@ -203,7 +158,7 @@ export function SuperadminSetup({
                     onChange={event =>
                       setPassword(event.target.value)
                     }
-                    className="w-full rounded-xl border border-slate-300 px-4 py-3 pr-12 outline-none transition focus:border-blue-600 focus:ring-4 focus:ring-blue-100"
+                    className="w-full rounded-xl border border-slate-300 px-4 py-3 pr-12 outline-none transition focus:border-brand-purple focus:ring-4 focus:ring-brand-purple-100"
                     placeholder="Minimum 12 characters"
                   />
  
@@ -242,7 +197,7 @@ export function SuperadminSetup({
                       event.target.value,
                     )
                   }
-                  className="mt-2 w-full rounded-xl border border-slate-300 px-4 py-3 outline-none transition focus:border-blue-600 focus:ring-4 focus:ring-blue-100"
+                  className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 outline-none"
                   placeholder="Re-enter password"
                 />
 </label>
@@ -264,9 +219,6 @@ export function SuperadminSetup({
                 }
 </button>
 </form>
-</div>
-</section>
-</div>
-</div>
+    </AuthLayout>
   )
 }

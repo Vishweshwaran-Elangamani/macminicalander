@@ -1,10 +1,10 @@
+import { AuthLayout } from "../components/ui/AuthLayout";
 import { useState } from 'react'
 import {
   Eye,
   EyeOff,
   LockKeyhole,
   Mail,
-  ShieldCheck,
 } from 'lucide-react'
 
 import type { AuthUser } from '../types/auth'
@@ -111,159 +111,75 @@ export function LoginPage({
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 px-4 py-8 sm:px-6">
-      <div className="mx-auto grid min-h-[calc(100vh-4rem)] max-w-6xl overflow-hidden rounded-3xl border border-slate-800 bg-white shadow-2xl lg:grid-cols-[1.05fr_0.95fr]">
-        <section className="hidden bg-gradient-to-br from-blue-700 via-blue-800 to-slate-950 p-12 text-white lg:flex lg:flex-col lg:justify-between">
-          <div>
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/10">
-              <ShieldCheck className="h-8 w-8" />
-            </div>
+    <AuthLayout
+      tagline={['Book.', 'Run.', 'Release.']}
+      blurb="One shared platform to book, track and manage Mac Mini VMs for your Practice and Streams, without clashes."
+      note="Safe development mode: monitoring, provisioning, enforcement, notifications and automatic deletion are off."
+      eyebrow="Secure login"
+      title="Welcome back!"
+      subtitle="Sign in to MacMiniZ"
+    >
+      {error && (
+        <div
+          role="alert"
+          className="mt-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"
+        >
+          {error}
+        </div>
+      )}
 
-            <p className="mt-8 text-sm font-bold uppercase tracking-[0.2em] text-blue-200">
-              Shared Mac Mini Platform
-            </p>
-
-            <h1 className="mt-3 text-4xl font-bold leading-tight">
-              Mac Mini
-              <br />
-              Fabric Control
-            </h1>
-
-            <p className="mt-5 max-w-md leading-7 text-blue-100">
-              Secure access for Superadmins, Admins,
-              and Practice users.
-            </p>
+      <form className="mt-6 space-y-5" onSubmit={submit}>
+        <label className="block">
+          <span className="text-sm font-semibold text-brand-navy">Email Address</span>
+          <div className="relative mt-2">
+            <Mail className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+            <input
+              required
+              type="email"
+              autoComplete="email"
+              value={email}
+              onChange={event => setEmail(event.target.value)}
+              className="w-full rounded-xl border border-slate-300 bg-white py-3 pl-12 pr-4 outline-none"
+              placeholder="you@company.com"
+            />
           </div>
+        </label>
 
-          <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
-            <p className="text-sm font-bold text-emerald-300">
-              SAFE DEVELOPMENT MODE
-            </p>
-
-            <p className="mt-2 text-sm leading-6 text-blue-100">
-              Monitoring, provisioning, enforcement,
-              notifications, and automatic deletion
-              remain disabled.
-            </p>
-          </div>
-        </section>
-
-        <section className="flex items-center p-6 sm:p-10 lg:p-12">
-          <div className="w-full">
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-50 text-blue-700 lg:hidden">
-              <ShieldCheck className="h-7 w-7" />
-            </div>
-
-            <p className="mt-5 text-sm font-bold uppercase tracking-[0.18em] text-blue-700">
-              Secure login
-            </p>
-
-            <h2 className="mt-2 text-3xl font-bold text-slate-950">
-              Welcome back
-            </h2>
-
-            <p className="mt-3 leading-7 text-slate-600">
-              Sign in using the Fabric Control account
-              email and password.
-            </p>
-
-            {error && (
-              <div
-                role="alert"
-                className="mt-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"
-              >
-                {error}
-              </div>
-            )}
-
-            <form
-              className="mt-7 space-y-5"
-              onSubmit={submit}
+        <label className="block">
+          <span className="text-sm font-semibold text-brand-navy">Password</span>
+          <div className="relative mt-2">
+            <LockKeyhole className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+            <input
+              required
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="current-password"
+              value={password}
+              onChange={event => setPassword(event.target.value)}
+              className="w-full rounded-xl border border-slate-300 bg-white py-3 pl-12 pr-12 outline-none"
+              placeholder="Enter your password"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword(value => !value)}
+              className="absolute inset-y-0 right-0 flex w-12 items-center justify-center text-slate-500"
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
             >
-              <label className="block">
-                <span className="text-sm font-bold text-slate-700">
-                  Email
-                </span>
-
-                <div className="relative mt-2">
-                  <Mail className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
-
-                  <input
-                    required
-                    type="email"
-                    autoComplete="email"
-                    value={email}
-                    onChange={event =>
-                      setEmail(event.target.value)
-                    }
-                    className="w-full rounded-xl border border-slate-300 py-3 pl-12 pr-4 outline-none transition focus:border-blue-600 focus:ring-4 focus:ring-blue-100"
-                    placeholder="name@company.com"
-                  />
-                </div>
-              </label>
-
-              <label className="block">
-                <span className="text-sm font-bold text-slate-700">
-                  Password
-                </span>
-
-                <div className="relative mt-2">
-                  <LockKeyhole className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
-
-                  <input
-                    required
-                    type={
-                      showPassword
-                        ? 'text'
-                        : 'password'
-                    }
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={event =>
-                      setPassword(event.target.value)
-                    }
-                    className="w-full rounded-xl border border-slate-300 py-3 pl-12 pr-12 outline-none transition focus:border-blue-600 focus:ring-4 focus:ring-blue-100"
-                    placeholder="Enter password"
-                  />
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setShowPassword(value => !value)
-                    }
-                    className="absolute inset-y-0 right-0 flex w-12 items-center justify-center text-slate-500"
-                    aria-label={
-                      showPassword
-                        ? 'Hide password'
-                        : 'Show password'
-                    }
-                  >
-                    {showPassword
-                      ? <EyeOff className="h-5 w-5" />
-                      : <Eye className="h-5 w-5" />
-                    }
-                  </button>
-                </div>
-              </label>
-
-              <button
-                disabled={submitting}
-                className="w-full rounded-xl bg-blue-700 px-5 py-3 font-bold text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {submitting
-                  ? 'Signing in...'
-                  : 'Sign in'
-                }
-              </button>
-
-              <p className="text-center text-sm text-slate-500">
-                Forgot Password will be included in the
-                next authentication step.
-              </p>
-            </form>
+              {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+            </button>
           </div>
-        </section>
-      </div>
-    </div>
+        </label>
+
+        <button
+          disabled={submitting}
+          className="w-full rounded-xl bg-blue-700 px-5 py-3.5 font-bold text-white transition disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {submitting ? 'Signing in...' : 'Sign in'}
+        </button>
+
+        <p className="text-center text-sm text-slate-500">
+          Forgot Password will be included in the next authentication step.
+        </p>
+      </form>
+    </AuthLayout>
   )
 }

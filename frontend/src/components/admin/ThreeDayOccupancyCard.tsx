@@ -1,4 +1,4 @@
-import { CalendarDays, Clock3, Server, UserRound } from "lucide-react";
+import { CalendarCheck, CalendarDays, Clock3, Server, UserRound } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 type OccupiedVm = {
@@ -67,6 +67,37 @@ function formatDate(value: string) {
     month: "short",
     year: "numeric",
   });
+}
+
+function weekday(value: string) {
+  if (!value) {
+    return "";
+  }
+
+  const [year, month, day] = value.split("-").map(Number);
+
+  return new Date(year, month - 1, day).toLocaleDateString(undefined, {
+    weekday: "short",
+  });
+}
+
+const ORDER: OccupancyDay["label"][] = ["yesterday", "today", "tomorrow"];
+
+type PracticeGroup = { practice: string; bookings: OccupancyBooking[] };
+
+/** Group the day's bookings by Practice so it is clear who blocks what. */
+function groupByPractice(bookings: OccupancyBooking[]): PracticeGroup[] {
+  const groups = new Map<string, OccupancyBooking[]>();
+
+  for (const booking of bookings) {
+    const name = booking.practiceName || "Unknown Practice";
+    groups.set(name, [...(groups.get(name) ?? []), booking]);
+  }
+
+  return Array.from(groups, ([practice, items]) => ({
+    practice,
+    bookings: items,
+  }));
 }
 
 function labelText(label: OccupancyDay["label"]) {
@@ -144,8 +175,17 @@ export function ThreeDayOccupancyCard({
 
   if (loading) {
     return (
-      <section className="mt-6 rounded-2xl border border-blue-200 bg-white p-6 shadow-sm">
-        <p className="font-bold text-slate-950">Loading VM occupancy...</p>
+      <section
+        aria-busy="true"
+        aria-label="Loading VM occupancy"
+        className="mt-6 grid gap-4 lg:grid-cols-[1fr_1.45fr_1fr]"
+      >
+        {[0, 1, 2].map((n) => (
+          <div
+            key={n}
+            className={`animate-pulse rounded-3xl bg-white/70 ${n === 1 ? "h-80" : "h-64"}`}
+          />
+        ))}
       </section>
     );
   }
@@ -170,23 +210,34 @@ export function ThreeDayOccupancyCard({
     );
   }
 
+  const ordered = ORDER.map((label) =>
+    days.find((day) => day.label === label),
+  ).filter((day): day is OccupancyDay => Boolean(day));
+
   return (
-    <section className="mt-6 overflow-hidden rounded-2xl border border-blue-200 bg-white shadow-sm">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 p-5">
+    <section className="mt-6">
+      <header className="flex items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold text-slate-950">VM Occupancy</h2>
+          <h2 className="text-xl font-bold text-brand-navy">Calendar blocks</h2>
 
           <p className="mt-1 text-sm text-slate-600">
-            Yesterday, today, and tomorrow booking activity.
+            Which Practices and Streams block the calendar: yesterday, today
+            and tomorrow.
           </p>
         </div>
 
-        <CalendarDays className="h-7 w-7 text-blue-700" />
+        <CalendarDays className="hidden h-7 w-7 text-brand-purple sm:block" />
       </header>
 
-      <div className="grid gap-0 lg:grid-cols-3">
-        {days.map((day) => {
+      <div className="mt-4 grid items-stretch gap-4 lg:grid-cols-[1fr_1.45fr_1fr]">
+        {ordered.map((day) => {
           const today = day.label === "today";
+          const groups = groupByPractice(day.bookings);
+          const streams = new Set(
+            day.bookings.map((b) => `${b.practiceName}/${b.streamName}`),
+          ).size;
+          const limit = today ? 6 : 3;
+          let shown = 0;
 
           return (
             <button
@@ -194,10 +245,12 @@ export function ThreeDayOccupancyCard({
               type="button"
               onClick={() => onOpenCalendar(day.date)}
               className={[
-                "min-w-0 border-b p-5 text-left transition hover:bg-blue-50 lg:border-b-0 lg:border-r",
+                "flex min-w-0 flex-col rounded-3xl border text-left transition hover:-translate-y-0.5",
+                // Today first on small screens, centre on large screens
+                today ? "order-first lg:order-none" : "",
                 today
-                  ? "bg-blue-700 text-white hover:bg-blue-800"
-                  : "bg-white text-slate-950",
+                  ? "border-transparent bg-gradient-to-br from-[#1d1470] via-[#2b1a8a] to-brand-purple p-7 text-white shadow-[0_28px_60px_-24px_rgba(45,27,143,.7)] lg:py-9"
+                  : "border-slate-200 bg-white p-5 text-slate-950 shadow-md hover:shadow-lg",
               ].join(" ")}
             >
               <div className="flex items-start justify-between gap-3">
@@ -205,7 +258,7 @@ export function ThreeDayOccupancyCard({
                   <span
                     className={[
                       "text-xs font-bold uppercase tracking-[0.18em]",
-                      today ? "text-blue-100" : "text-slate-500",
+                      today ? "text-white/70" : "text-slate-500",
                     ].join(" ")}
                   >
                     {labelText(day.label)}
@@ -214,139 +267,167 @@ export function ThreeDayOccupancyCard({
                   <h3
                     className={[
                       "mt-1 font-bold",
-                      today ? "text-2xl" : "text-lg",
+                      today ? "text-3xl" : "text-xl",
                     ].join(" ")}
                   >
-                    {formatDate(day.date)}
+                    {weekday(day.date)}, {formatDate(day.date)}
                   </h3>
                 </div>
 
-                {today && (
-                  <span className="rounded-full bg-white/20 px-3 py-1 text-xs font-bold">
-                    TODAY
-                  </span>
-                )}
+                <span
+                  className={[
+                    "shrink-0 rounded-full px-3 py-1 text-xs font-bold",
+                    day.bookings.length === 0
+                      ? today
+                        ? "bg-white/15 text-white"
+                        : "bg-emerald-50 text-emerald-700"
+                      : today
+                        ? "bg-white text-brand-navy"
+                        : "bg-brand-purple/10 text-brand-purple",
+                  ].join(" ")}
+                >
+                  {day.bookings.length === 0 ? "Free" : "Blocked"}
+                </span>
               </div>
 
               <div
                 className={[
-                  "mt-5 grid grid-cols-2 gap-3 rounded-xl p-4",
-                  today ? "bg-white/10" : "bg-slate-50",
+                  "mt-5 grid gap-3 rounded-2xl p-4",
+                  today ? "grid-cols-4 bg-white/10" : "grid-cols-3 bg-slate-50",
                 ].join(" ")}
               >
-                <div>
-                  <span
-                    className={[
-                      "text-xs",
-                      today ? "text-blue-100" : "text-slate-500",
-                    ].join(" ")}
-                  >
-                    Occupied VMs
-                  </span>
-
-                  <strong className="mt-1 block text-2xl">
-                    {day.occupiedVmCount}
-                  </strong>
-                </div>
-
-                <div>
-                  <span
-                    className={[
-                      "text-xs",
-                      today ? "text-blue-100" : "text-slate-500",
-                    ].join(" ")}
-                  >
-                    Bookings
-                  </span>
-
-                  <strong className="mt-1 block text-2xl">
-                    {day.bookingCount}
-                  </strong>
-                </div>
-              </div>
-
-              <div className="mt-4 max-h-64 space-y-3 overflow-y-auto overscroll-contain pr-1">
-                {day.bookings.length === 0 ? (
-                  <p
-                    className={[
-                      "rounded-lg border p-3 text-sm",
-                      today
-                        ? "border-white/20 bg-white/10 text-blue-50"
-                        : "border-slate-200 bg-slate-50 text-slate-600",
-                    ].join(" ")}
-                  >
-                    No occupied bookings.
-                  </p>
-                ) : (
-                  day.bookings.slice(0, 4).map((booking) => (
-                    <div
-                      key={booking.bookingId}
+                {[
+                  ["Practices", groups.length],
+                  ["Streams", streams],
+                  ["VMs", day.occupiedVmCount],
+                  ...(today ? [["Bookings", day.bookingCount]] : []),
+                ].map(([name, value]) => (
+                  <div key={name}>
+                    <span
                       className={[
-                        "rounded-xl border p-3",
-                        today
-                          ? "border-white/20 bg-white/10"
-                          : "border-slate-200 bg-slate-50",
+                        "block text-[0.7rem] font-semibold uppercase tracking-wide",
+                        today ? "text-white/70" : "text-slate-500",
                       ].join(" ")}
                     >
-                      <strong className="block truncate">
-                        {booking.streamName}
-                      </strong>
+                      {name}
+                    </span>
 
-                      <span
-                        className={[
-                          "mt-1 block truncate text-xs",
-                          today ? "text-blue-100" : "text-slate-600",
-                        ].join(" ")}
-                      >
-                        {booking.practiceName}
-                      </span>
+                    <strong className={`mt-0.5 block ${today ? "text-3xl" : "text-2xl"}`}>
+                      {value}
+                    </strong>
+                  </div>
+                ))}
+              </div>
 
-                      {booking.vms.map((vm) => (
-                        <span
-                          key={vm.templateId}
+              <div className="mt-4 flex-1 space-y-3">
+                {day.bookings.length === 0 ? (
+                  <div
+                    className={[
+                      "flex flex-col items-center justify-center rounded-2xl border border-dashed px-4 py-8 text-center",
+                      today
+                        ? "border-white/30 text-white/85"
+                        : "border-slate-300 text-slate-500",
+                    ].join(" ")}
+                  >
+                    <CalendarCheck className="h-7 w-7" />
+
+                    <p className="mt-2 text-sm font-semibold">
+                      Nothing is blocked
+                    </p>
+
+                    <p className="mt-0.5 text-xs">
+                      {today
+                        ? "The calendar is free today."
+                        : "The calendar is free this day."}
+                    </p>
+                  </div>
+                ) : (
+                  groups.map((group) => {
+                    const items = group.bookings.filter(() => {
+                      shown += 1;
+
+                      return shown <= limit;
+                    });
+
+                    if (items.length === 0) {
+                      return null;
+                    }
+
+                    return (
+                      <div key={group.practice}>
+                        <p
                           className={[
-                            "mt-2 flex items-center gap-2 text-xs font-semibold",
-                            today ? "text-white" : "text-emerald-800",
+                            "mb-1.5 truncate text-xs font-bold uppercase tracking-wide",
+                            today ? "text-[#f6a6dd]" : "text-brand-purple",
                           ].join(" ")}
                         >
-                          <Server className="h-3.5 w-3.5" />
+                          {group.practice}
+                        </p>
 
-                          {vm.vmName || vm.displayName || "Approved VM"}
-                        </span>
-                      ))}
+                        <div className="space-y-2">
+                          {items.map((booking) => (
+                            <div
+                              key={booking.bookingId}
+                              className={[
+                                "rounded-xl border p-3",
+                                today
+                                  ? "border-white/15 bg-white/10"
+                                  : "border-slate-200 bg-slate-50",
+                              ].join(" ")}
+                            >
+                              <strong className="block truncate">
+                                {booking.streamName}
+                              </strong>
 
-                      <span
-                        className={[
-                          "mt-2 flex items-center gap-2 text-xs",
-                          today ? "text-blue-100" : "text-slate-600",
-                        ].join(" ")}
-                      >
-                        <Clock3 className="h-3.5 w-3.5" />
+                              {booking.vms.map((vm) => (
+                                <span
+                                  key={vm.templateId}
+                                  className={[
+                                    "mt-1.5 flex items-center gap-2 text-xs font-semibold",
+                                    today ? "text-white" : "text-emerald-800",
+                                  ].join(" ")}
+                                >
+                                  <Server className="h-3.5 w-3.5 shrink-0" />
 
-                        {bookingTime(booking)}
-                      </span>
+                                  <span className="truncate">
+                                    {vm.vmName || vm.displayName || "Approved VM"}
+                                  </span>
+                                </span>
+                              ))}
 
-                      <span
-                        className={[
-                          "mt-1 flex items-center gap-2 text-xs",
-                          today ? "text-blue-100" : "text-slate-600",
-                        ].join(" ")}
-                      >
-                        <UserRound className="h-3.5 w-3.5" />
-                        Booked by {booking.bookedBy.fullName}
-                      </span>
-                    </div>
-                  ))
+                              <span
+                                className={[
+                                  "mt-1.5 flex items-center gap-2 text-xs",
+                                  today ? "text-white/80" : "text-slate-600",
+                                ].join(" ")}
+                              >
+                                <Clock3 className="h-3.5 w-3.5 shrink-0" />
+
+                                {bookingTime(booking)}
+                              </span>
+
+                              {today && (
+                                <span className="mt-1 flex items-center gap-2 text-xs text-white/80">
+                                  <UserRound className="h-3.5 w-3.5 shrink-0" />
+                                  Booked by {booking.bookedBy?.fullName ?? "Unknown"}
+                                </span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })
                 )}
 
-                {day.bookings.length > 4 && (
+                {day.bookings.length > limit && (
                   <p
                     className={[
                       "text-xs font-bold",
-                      today ? "text-blue-100" : "text-blue-700",
+                      today ? "text-white/90" : "text-brand-purple",
                     ].join(" ")}
                   >
-                    +{day.bookings.length - 4} more booking(s)
+                    +{day.bookings.length - limit} more booking(s)
                   </p>
                 )}
               </div>
@@ -354,10 +435,10 @@ export function ThreeDayOccupancyCard({
               <span
                 className={[
                   "mt-4 block text-xs font-bold",
-                  today ? "text-white" : "text-blue-700",
+                  today ? "text-white" : "text-brand-purple",
                 ].join(" ")}
               >
-                Open Common Calendar
+                Open Common Calendar →
               </span>
             </button>
           );
