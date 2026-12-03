@@ -91,6 +91,7 @@ export function UserWorkspacePage({
   const [purpose, setPurpose] = useState("");
   const [reason, setReason] = useState("");
   const [message, setMessage] = useState("");
+  const [messageOk, setMessageOk] = useState(false);
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
     try {
@@ -107,6 +108,7 @@ export function UserWorkspacePage({
       setDays((await json(d)).days || []);
       await json(calendarResponse);
     } catch (e) {
+      setMessageOk(false);
       setMessage(
         e instanceof Error ? e.message : "Unable to load User workspace.",
       );
@@ -141,6 +143,7 @@ export function UserWorkspacePage({
   }
   async function save() {
     if (!practice || !stream || !purpose || reason.trim().length < 5) {
+      setMessageOk(false);
       setMessage(
         "Complete Practice, Stream, Purpose, and a reason of at least 5 characters.",
       );
@@ -174,10 +177,12 @@ export function UserWorkspacePage({
         },
       );
       const body = await json(response);
-      setMessage(body.message);
       setModal(false);
+      setMessage(body.message || "Booking saved.");
+      setMessageOk(true);
       await load();
     } catch (e) {
+      setMessageOk(false);
       setMessage(e instanceof Error ? e.message : "Booking failed.");
     } finally {
       setBusy(false);
@@ -197,6 +202,7 @@ export function UserWorkspacePage({
       );
       await load();
     } catch (e) {
+      setMessageOk(false);
       setMessage(e instanceof Error ? e.message : "Cancellation failed.");
     }
   }
@@ -274,8 +280,11 @@ export function UserWorkspacePage({
           New Booking
         </button>
       </div>
-      {message && (
-        <div className="mt-4 rounded border border-red-200 bg-red-50 p-3 text-red-800">
+      {message && !modal && (
+        <div
+          role={messageOk ? "status" : "alert"}
+          className={`mt-4 rounded-lg border p-3 text-sm ${messageOk ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-red-200 bg-red-50 text-red-800"}`}
+        >
           {message}
         </div>
       )}

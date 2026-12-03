@@ -1,5 +1,53 @@
 @import "tailwindcss";
 
+/*
+ * Fabric Control brand theme
+ * Navy   #27235c  C100 M99 Y33 K26
+ * Purple #97247e  C46 M100 Y14 K1
+ * Red    #e01950  C3 M100 Y60 K0
+ * White  #ffffff
+ *
+ * The default Tailwind "blue" scale is re-pointed at a navy scale built
+ * from the brand navy (blue-700 = brand navy), so every existing blue-*
+ * class picks up the brand without editing each page. Dark surfaces
+ * (slate-800/900/950) are tinted navy. Semantic colours (red errors,
+ * green success, amber warnings) are intentionally left unchanged.
+ */
+@theme {
+  --color-brand-navy: #27235c;
+  --color-brand-purple: #97247e;
+  --color-brand-red: #e01950;
+  --color-brand-white: #ffffff;
+
+  --color-brand-purple-50: #fbf1f8;
+  --color-brand-purple-100: #f5dff0;
+  --color-brand-purple-300: #d58cc4;
+
+  --color-blue-50: #f3f2fa;
+  --color-blue-100: #e6e4f3;
+  --color-blue-200: #cbc8e6;
+  --color-blue-300: #a9a5d2;
+  --color-blue-400: #7b76b6;
+  --color-blue-500: #534e96;
+  --color-blue-600: #3b3679;
+  --color-blue-700: #27235c;
+  --color-blue-800: #1f1b4a;
+  --color-blue-900: #181539;
+  --color-blue-950: #100e26;
+
+  /* Softer, navy-tinted elevation */
+  --shadow-sm: 0 1px 2px rgb(39 35 92 / 6%), 0 1px 3px rgb(39 35 92 / 5%);
+  --shadow-md: 0 6px 16px -4px rgb(39 35 92 / 12%), 0 2px 6px -2px rgb(39 35 92 / 7%);
+  --shadow-2xl: 0 28px 56px -14px rgb(39 35 92 / 38%);
+
+  --color-slate-50: #f8f7fc;
+  --color-slate-100: #f1f0f7;
+
+  --color-slate-800: #25224f;
+  --color-slate-900: #1b1842;
+  --color-slate-950: #12102b;
+}
+
 :root {
   font-family:
     Inter,
@@ -10,8 +58,8 @@
     "Segoe UI",
     sans-serif; 
 
-  color: #172033;
-  background: #f4f7fb;
+  color: #1a1838;
+  background: #f5f4fa;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
 } 
@@ -29,13 +77,6 @@ body,
 
 body {
   margin: 0;
-  background:
-    radial-gradient(
-      circle at top right,
-      rgb(219 234 254 / 70%),
-      transparent 34rem
-    ),
-    #f4f7fb;
 }
 
 button,
@@ -43,4 +84,207 @@ input,
 select,
 textarea {
   font: inherit;
+}
+
+
+@layer base {
+  /* Tailwind 4 defaults borders to currentColor (black); pages written for
+     the old grey default keep their intended soft grey. */
+  *,
+  ::before,
+  ::after,
+  ::backdrop {
+    border-color: var(--color-slate-200);
+  }
+
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.015em;
+  }
+
+  /* Tailwind's reset leaves buttons with the default arrow cursor. */
+  button:not(:disabled),
+  select,
+  summary,
+  [role="button"] {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  /* One consistent, accessible keyboard focus style. */
+  :focus-visible {
+    outline: 2px solid var(--color-brand-purple);
+    outline-offset: 2px;
+  }
+
+  /* Form controls: brand focus state even where a page sets none. */
+  input,
+  select,
+  textarea {
+    transition:
+      border-color 0.15s ease,
+      box-shadow 0.15s ease;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):focus,
+  select:focus,
+  textarea:focus {
+    border-color: var(--color-brand-purple);
+    box-shadow: 0 0 0 3px rgb(151 36 126 / 14%);
+    outline: none;
+  }
+
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--color-brand-purple);
+  }
+
+  ::selection {
+    background: var(--color-brand-purple-100);
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-blue-200) transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ==========================================================================
+   Console theme (matches the Relevantz console look)
+   Deep navy header and sidebar, lavender page with a soft pink glow,
+   white cards, navy-to-pink gradient buttons.
+   Plain (unlayered) CSS so it wins over existing Tailwind classes.
+   ========================================================================== */
+
+:root {
+  --grad-primary: linear-gradient(90deg, #2b1a8a 0%, #97247e 62%, #e01f87 100%);
+  --console-header: linear-gradient(90deg, #130c45 0%, #1d1470 60%, #2a1a86 100%);
+  --console-side: linear-gradient(180deg, #1d1469 0%, #160f52 100%);
+}
+
+body {
+  background:
+    radial-gradient(44rem 30rem at 100% 0%, rgb(224 31 135 / 13%), transparent 62%),
+    radial-gradient(40rem 28rem at 0% 100%, rgb(43 26 138 / 9%), transparent 62%),
+    #f1effb;
+  background-attachment: fixed;
+}
+
+.console-root {
+  background: transparent;
+}
+
+.console-header {
+  background: var(--console-header);
+  color: #fff;
+  box-shadow: 0 10px 30px -14px rgb(19 12 69 / 70%);
+}
+
+.console-sidebar {
+  background: var(--console-side);
+  border-right: 1px solid rgb(255 255 255 / 6%);
+}
+
+/* Login / setup, loading and error screens */
+.auth-root,
+.min-h-screen.bg-slate-950 {
+  background:
+    radial-gradient(40rem 30rem at 12% 12%, rgb(122 61 240 / 28%), transparent 60%),
+    radial-gradient(34rem 26rem at 40% 100%, rgb(224 31 135 / 16%), transparent 60%),
+    #0d0638;
+}
+
+/* Cards: solid white, soft lavender border and shadow */
+.bg-white.rounded-xl,
+.bg-white.rounded-2xl,
+.bg-white.rounded-3xl,
+.bg-white.rounded-lg.shadow-sm {
+  border-color: #e6e3f5;
+  box-shadow: 0 10px 28px -14px rgb(45 27 143 / 22%);
+}
+
+/* Primary buttons: navy-to-pink gradient */
+button.bg-blue-700,
+a.bg-blue-700,
+button.bg-brand-purple,
+a.bg-brand-purple {
+  background-image: var(--grad-primary);
+  box-shadow: 0 10px 22px -10px rgb(224 31 135 / 55%);
+  transition: filter 0.15s ease, transform 0.15s ease;
+}
+
+button.bg-blue-700:hover:not(:disabled),
+a.bg-blue-700:hover,
+button.bg-brand-purple:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+/* Rounder, white form controls */
+input:not([type="checkbox"]):not([type="radio"]),
+select,
+textarea {
+  background-color: #fff;
+  border-radius: 0.75rem;
+}
+
+/* Dialog overlay: tinted and lightly blurred */
+[class*="fixed"][class*="inset-0"][class*="bg-black"],
+[class*="fixed"][class*="inset-0"][class*="bg-slate-950"] {
+  background-color: rgb(15 10 60 / 58%);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+
+/* Section tint panels */
+.bg-slate-50 {
+  background-color: #f7f6fd;
+}
+
+/* Page entrance and toast animation (200-350 ms, off for reduced motion) */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+main > div {
+  animation: rise-in 0.35s ease both;
+}
+
+.toast-in {
+  animation: toast-in 0.22s ease both;
 }

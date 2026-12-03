@@ -1,17 +1,34 @@
+ 
 import {
   CalendarDays,
+  CircleHelp,
   LayoutDashboard,
   ListChecks,
   MessagesSquare,
-  LogOut,
-  Menu,
   UserRound,
   UsersRound,
-  X,
 } from "lucide-react";
 import { useState } from "react";
 import type { AuthUser } from "../../types/auth";
-export type UserPage = "dashboard" | "calendar" | "bookings" | "conflicts" | "team" | "profile";
+import {
+  FirstLoginTour,
+  tourSeen,
+  type TourStep,
+} from "../ui/FirstLoginTour";
+import {
+  ConsoleFrame,
+  SidebarFooter,
+  navButtonClass,
+} from "./ConsoleFrame";
+ 
+export type UserPage =
+  | "dashboard"
+  | "calendar"
+  | "bookings"
+  | "conflicts"
+  | "team"
+  | "profile";
+ 
 type Props = {
   user: AuthUser;
   activePage: UserPage;
@@ -19,14 +36,61 @@ type Props = {
   onLogout: () => Promise<void>;
   children: React.ReactNode;
 };
-const nav = [
-  { id: "dashboard" as const, label: "Dashboard", icon: LayoutDashboard },
-  { id: "calendar" as const, label: "Common Calendar", icon: CalendarDays },
-  { id: "bookings" as const, label: "My Bookings", icon: ListChecks },
-  { id: "conflicts" as const, label: "Conflict Requests", icon: MessagesSquare },
-  { id: "team" as const, label: "My Team", icon: UsersRound },
-  { id: "profile" as const, label: "Profile", icon: UserRound },
+ 
+const tourSteps: TourStep[] = [
+  {
+    target: "dashboard",
+    page: "dashboard",
+    title: "Go to Stream",
+    text: "Start here. Your Dashboard shows the Practices and Streams you can book. Pick the Stream you need.",
+  },
+  {
+    target: "calendar",
+    page: "calendar",
+    title: "Choose a Time",
+    text: "Open the Common Calendar to see what is already booked, then choose a date and time that is free.",
+  },
+  {
+    target: "bookings",
+    page: "bookings",
+    title: "Confirm",
+    text: "Check your details and press Confirm booking. You can see, edit or cancel it here in My Bookings.",
+  },
 ];
+ 
+const nav = [
+  {
+    id: "dashboard" as const,
+    label: "Dashboard",
+    icon: LayoutDashboard,
+  },
+  {
+    id: "calendar" as const,
+    label: "Common Calendar",
+    icon: CalendarDays,
+  },
+  {
+    id: "bookings" as const,
+    label: "My Bookings",
+    icon: ListChecks,
+  },
+  {
+    id: "conflicts" as const,
+    label: "Conflict Requests",
+    icon: MessagesSquare,
+  },
+  {
+    id: "team" as const,
+    label: "My Team",
+    icon: UsersRound,
+  },
+  {
+    id: "profile" as const,
+    label: "Profile",
+    icon: UserRound,
+  },
+];
+ 
 export function UserShell({
   user,
   activePage,
@@ -34,80 +98,82 @@ export function UserShell({
   onLogout,
   children,
 }: Props) {
-  const [open, setOpen] = useState(false);
-  const sidebar = (
-    <div className="flex h-full flex-col bg-slate-950 text-white">
-      <div className="border-b border-slate-800 p-6">
-        <b>Fabric Control</b>
-        <p className="text-xs text-slate-400">User Workspace</p>
-      </div>
-      <nav className="flex-1 space-y-1 p-3">
-        {nav.map((n) => {
-          const I = n.icon;
-          return (
-            <button
-              key={n.id}
-              onClick={() => {
-                onNavigate(n.id);
-                setOpen(false);
-              }}
-              className={`flex w-full gap-3 rounded-xl px-3 py-3 font-semibold ${activePage === n.id ? "bg-blue-600" : "text-slate-300 hover:bg-slate-900"}`}
-            >
-              <I className="h-5 w-5" />
-              {n.label}
-            </button>
-          );
-        })}
-      </nav>
-      <div className="border-t border-slate-800 p-4">
-        <p className="truncate font-bold">{user.fullName}</p>
-        <p className="truncate text-xs text-slate-400">{user.email}</p>
-        <button
-          onClick={onLogout}
-          className="mt-3 flex w-full justify-center gap-2 rounded border border-slate-700 p-2"
-        >
-          <LogOut className="h-4 w-4" />
-          Logout
-        </button>
-      </div>
-    </div>
-  );
+  const [tour, setTour] = useState(() => !tourSeen(user.userId));
+ 
+  const current =
+    nav.find((n) => n.id === activePage)?.label ?? "";
+ 
   return (
-    <div className="min-h-screen bg-slate-100">
-      <aside className="fixed inset-y-0 left-0 hidden w-72 lg:block">
-        {sidebar}
-      </aside>
-      {open && (
-        <div className="fixed inset-0 z-50 lg:hidden">
+    <>
+      <ConsoleFrame
+        root="User"
+        title={current}
+        showHeading={false}
+        headerRight={
           <button
-            className="absolute inset-0 bg-black/60"
-            onClick={() => setOpen(false)}
-          />
-          <aside className="relative h-full w-72">
-            {sidebar}
-            <button
-              className="absolute right-3 top-3"
-              onClick={() => setOpen(false)}
-            >
-              <X />
-            </button>
-          </aside>
-        </div>
-      )}
-      <div className="lg:pl-72">
-        <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b bg-white px-5">
-          <button className="lg:hidden" onClick={() => setOpen(true)}>
-            <Menu />
+            type="button"
+            onClick={() => setTour(true)}
+            className="flex items-center gap-2 rounded-xl bg-brand-purple px-4 py-2.5 text-sm font-bold text-white shadow-md"
+          >
+            <CircleHelp className="h-4 w-4" />
+            Tour
           </button>
-          <b>USER</b>
-          <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800">
-            CONTROLLER OFF
-          </span>
-        </header>
-        <main className="p-4 sm:p-6 lg:p-8">
-          <div className="mx-auto max-w-7xl">{children}</div>
-        </main>
-      </div>
-    </div>
+        }
+        sidebar={(close, collapsed) => (
+          <div className="flex h-full flex-col">
+            {!collapsed && (
+              <p className="px-6 pt-4 text-[0.68rem] font-semibold uppercase tracking-[0.14em] text-white/50">
+                User Workspace
+              </p>
+            )}
+ 
+            <nav className="flex-1 space-y-1 px-3 py-3">
+              {nav.map((n) => {
+                const I = n.icon;
+ 
+                return (
+                  <button
+                    key={n.id}
+                    data-tour={n.id}
+                    onClick={() => {
+                      onNavigate(n.id);
+                      close();
+                    }}
+                    title={collapsed ? n.label : undefined}
+                    aria-label={n.label}
+                    className={navButtonClass(
+                      activePage === n.id,
+                      collapsed
+                    )}
+                  >
+                    <I className="h-5 w-5 shrink-0" />
+                    {!collapsed && n.label}
+                  </button>
+                );
+              })}
+            </nav>
+ 
+            <SidebarFooter
+              fullName={user.fullName}
+              email={user.email}
+              roleLabel="USER"
+              collapsed={collapsed}
+              onLogout={onLogout}
+            />
+          </div>
+        )}
+      >
+        {children}
+      </ConsoleFrame>
+ 
+      <FirstLoginTour
+        userId={user.userId}
+        steps={tourSteps}
+        open={tour}
+        onClose={() => setTour(false)}
+        onStep={(p) => onNavigate(p as UserPage)}
+      />
+    </>
   );
 }
+ 

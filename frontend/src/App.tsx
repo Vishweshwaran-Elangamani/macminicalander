@@ -128,7 +128,7 @@ function DashboardContent({
       title: "Admin Audit Logs",
       description: "Review every action performed by Superadmins and Admins.",
       page: "audit",
-      status: "Coming next",
+      status: "Available",
     },
   ];
 
