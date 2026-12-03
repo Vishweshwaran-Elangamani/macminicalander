@@ -35,6 +35,19 @@ const environmentSchema = z.object({
     .string()
     .default("false")
     .transform(value => value === "true"),
+
+  CONFLICT_MINIMUM_SLA_PERCENTAGE: z.coerce
+    .number()
+    .min(0.1)
+    .max(100)
+    .default(1),
+
+  CONFLICT_MINIMUM_RESPONSE_MINUTES: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(1440)
+    .default(5),
 });
 
 export const environment =

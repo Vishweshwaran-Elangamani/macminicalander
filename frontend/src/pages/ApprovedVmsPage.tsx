@@ -77,6 +77,49 @@ type DetectedVmName = {
   sourceFile: string;
 };
 
+type FolderTreeNode = {
+  name: string;
+  path: string;
+  type: "directory" | "file";
+  readable: boolean;
+  exists: boolean;
+  size?: number;
+  children?: FolderTreeNode[];
+};
+
+type InspectResponse = {
+  path: string;
+  exists: boolean;
+  readable: boolean;
+  isDirectory?: boolean;
+  containsTerraformConfiguration?: boolean;
+  directTerraformFiles?: string[];
+  tree?: FolderTreeNode;
+  inspectedAt?: string;
+  detail?: string;
+};
+
+function FolderTree({ node, depth = 0 }: { node: FolderTreeNode; depth?: number }) {
+  return (
+    <div>
+      <div
+        className={`flex items-center gap-2 rounded px-2 py-1 text-xs ${
+          node.readable ? "text-slate-800" : "bg-red-50 text-red-700"
+        }`}
+        style={{ paddingLeft: `${depth * 18 + 8}px` }}
+        title={node.path}
+      >
+        <span aria-hidden="true">{node.type === "directory" ? "📁" : "📄"}</span>
+        <span className="min-w-0 flex-1 truncate font-mono">{node.name}</span>
+        {!node.readable && <span className="font-bold">Not readable</span>}
+      </div>
+      {node.children?.map((child) => (
+        <FolderTree key={child.path} node={child} depth={depth + 1} />
+      ))}
+    </div>
+  );
+}
+
 type BrowseResponse = {
   currentPath: string;
   parentPath: string | null;
@@ -170,6 +213,14 @@ export function ApprovedVmsPage() {
   const [browserLoading, setBrowserLoading] = useState(false);
 
   const [folderValidated, setFolderValidated] = useState(false);
+
+  const [manualFolderPath, setManualFolderPath] = useState(
+    "",
+  );
+
+  const [pathInspection, setPathInspection] = useState<InspectResponse | null>(null);
+
+  const [inspectingPath, setInspectingPath] = useState(false);
 
   const [error, setError] = useState("");
 
@@ -270,12 +321,52 @@ export function ApprovedVmsPage() {
     setStateFile("");
     setTerraformFiles([]);
     setFolderValidated(false);
+    setPathInspection(null);
   }
 
   function closeRegistration() {
     setModalOpen(false);
     setBrowserOpen(false);
     resetForm();
+  }
+
+  async function inspectManualPath() {
+    const enteredPath = manualFolderPath.trim();
+    if (!enteredPath) {
+      setError("Enter the absolute Mac Mini folder path.");
+      return;
+    }
+    setInspectingPath(true);
+    setError("");
+    setSuccess("");
+    setPathInspection(null);
+    try {
+      const query = new URLSearchParams({ path: enteredPath });
+      const response = await fetch(`/api/admin/macmini-folders/inspect?${query}`, {
+        credentials: "include",
+      });
+      const data = await readResponse<InspectResponse>(response);
+      setPathInspection(data);
+      if (!response.ok) {
+        setFolderValidated(false);
+        throw new Error(data.detail || "Unable to inspect the Mac Mini path.");
+      }
+      if (!data.exists || !data.readable || !data.isDirectory) {
+        setFolderValidated(false);
+        throw new Error("Folder is unavailable or not readable.");
+      }
+      if (!data.containsTerraformConfiguration) {
+        setFolderValidated(false);
+        throw new Error("Folder exists, but no Terraform .tf file was found in the inspected tree.");
+      }
+      // Reuse the authoritative direct-folder validation and VM-name detection.
+      await selectFolder(data.path);
+      setSuccess("Path exists, is readable, and contains Terraform configuration.");
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Unable to inspect path.");
+    } finally {
+      setInspectingPath(false);
+    }
   }
 
   async function openFolderBrowser() {
@@ -347,6 +438,7 @@ export function ApprovedVmsPage() {
 
   function applySelectedFolder(folderData: BrowseResponse) {
     setSelectedFolder(folderData.currentPath);
+    setManualFolderPath(folderData.currentPath);
 
     setStateFile(folderData.terraformStatePath || "");
 
@@ -739,7 +831,7 @@ export function ApprovedVmsPage() {
 
                           <p className="mt-1 text-sm text-slate-600">
                             {vm.practice_name}
-                            {"  •  "}
+                            {" â€¢ "}
                             {vm.fabric_name}
                           </p>
 
@@ -937,24 +1029,58 @@ export function ApprovedVmsPage() {
                         VM Configuration Folder
                       </p>
 
-                      <div className="mt-2 flex gap-2">
+                      <div className="mt-2 space-y-2">
                         <input
-                          readOnly
-                          value={selectedFolder}
-                          placeholder="No Mac Mini folder selected"
-                          className="h-11 min-w-0 flex-1 rounded-lg border border-slate-300 bg-slate-50 px-4 text-sm"
+                          value={manualFolderPath}
+                          onChange={(event) => {
+                            setManualFolderPath(event.target.value);
+                            setFolderValidated(false);
+                            setPathInspection(null);
+                          }}
+                          placeholder="/Users/Superadmin/Documents/..."
+                          spellCheck={false}
+                          className="h-11 w-full rounded-lg border border-slate-300 px-4 font-mono text-sm"
                         />
-
-                        <button
-                          type="button"
-                          onClick={openFolderBrowser}
-                          disabled={browserLoading}
-                          className="flex h-11 items-center gap-2 rounded-lg bg-slate-900 px-4 font-bold text-white"
-                        >
-                          <FolderOpen className="h-5 w-5" />
-                          Browse All Mac Mini Folders
-                        </button>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void inspectManualPath()}
+                            disabled={inspectingPath || !manualFolderPath.trim()}
+                            className="flex h-11 items-center gap-2 rounded-lg bg-blue-700 px-4 font-bold text-white disabled:opacity-50"
+                          >
+                            {inspectingPath ? "Checking path..." : "Check Path & Show Structure"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={openFolderBrowser}
+                            disabled={browserLoading}
+                            className="flex h-11 items-center gap-2 rounded-lg bg-slate-900 px-4 font-bold text-white"
+                          >
+                            <FolderOpen className="h-5 w-5" />
+                            Browse Mac Mini
+                          </button>
+                        </div>
                       </div>
+
+                      {pathInspection && (
+                        <div className={`mt-3 rounded-lg border p-4 ${
+                          pathInspection.exists && pathInspection.readable
+                            ? "border-emerald-200 bg-emerald-50"
+                            : "border-red-200 bg-red-50"
+                        }`}>
+                          <div className="grid gap-2 text-sm sm:grid-cols-3">
+                            <p><b>Exists:</b> {pathInspection.exists ? "Yes" : "No"}</p>
+                            <p><b>Readable:</b> {pathInspection.readable ? "Yes" : "No"}</p>
+                            <p><b>Terraform:</b> {pathInspection.containsTerraformConfiguration ? "Found" : "Not found"}</p>
+                          </div>
+                          {pathInspection.tree && (
+                            <div className="mt-3 max-h-64 overflow-auto rounded border bg-white p-2">
+                              <p className="mb-2 text-xs font-bold uppercase text-slate-500">Folder structure</p>
+                              <FolderTree node={pathInspection.tree} />
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     {folderValidated && (

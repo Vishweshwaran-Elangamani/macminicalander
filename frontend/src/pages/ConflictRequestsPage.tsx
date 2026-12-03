@@ -20,7 +20,15 @@ type Item = {
   effectiveResponseMinutes: number;
   notes: string;
   status: string;
+  receivedAt?: string;
+  requestedStartAt?: string;
+  escalationDueAt?: string;
   escalateAt: string;
+  escalatedAt?: string | null;
+  escalatedToAdminAt?: string | null;
+  resolvedAt?: string | null;
+  closedAt?: string | null;
+  createdAt?: string;
   expiresAt: string;
   decision?: string | null;
   decisionNote?: string | null;
@@ -42,7 +50,11 @@ export function ConflictRequestsPage({ user, admin = false }: Props) {
   const [items, setItems] = useState<Item[]>([]),
     [message, setMessage] = useState(""),
     [loading, setLoading] = useState(true),
-    [notes, setNotes] = useState<Record<string, string>>({});
+    [notes, setNotes] = useState<Record<string, string>>({}),
+    [lateApprovalItem, setLateApprovalItem] = useState<Item | null>(null),
+    [lateApprovalChecked, setLateApprovalChecked] = useState(false),
+    [lateApprovalSubmitting, setLateApprovalSubmitting] = useState(false);
+  const [currentTime, setCurrentTime] = useState(() => Date.now());
   const load = useCallback(async () => {
     try {
       const url = admin
@@ -65,6 +77,11 @@ export function ConflictRequestsPage({ user, admin = false }: Props) {
 
     return () => window.clearInterval(timer);
   }, [load]);
+  useEffect(() => {
+    const timer = window.setInterval(() => setCurrentTime(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   const visible = useMemo(
     () =>
       items.filter(
@@ -74,7 +91,11 @@ export function ConflictRequestsPage({ user, admin = false }: Props) {
       ),
     [items, filter],
   );
-  async function decide(item: Item, decision: "APPROVED" | "REJECTED") {
+  async function decide(
+    item: Item,
+    decision: "APPROVED" | "REJECTED",
+    lateApprovalAcknowledged = false,
+  ) {
     const note = (notes[item.conflictRequestId] || "").trim();
     if (note.length < 3) {
       setMessage("Enter a decision note containing at least 3 characters.");
@@ -89,15 +110,48 @@ export function ConflictRequestsPage({ user, admin = false }: Props) {
           method: "POST",
           credentials: "include",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ decision, note }),
+          body: JSON.stringify({
+            decision,
+            note,
+            lateApprovalAcknowledged,
+          }),
         }),
       );
       setMessage(body.message || "Decision saved.");
+      setLateApprovalItem(null);
+      setLateApprovalChecked(false);
       await load();
     } catch (e) {
       setMessage(e instanceof Error ? e.message : "Unable to save decision.");
     }
   }
+  function requestedStart(item: Item) {
+    return new Date(`${item.requestedDate}T${item.requestedStartTime}:00`);
+  }
+
+  function requestedEnd(item: Item) {
+    return new Date(`${item.requestedDate}T${item.requestedEndTime}:00`);
+  }
+
+  function approve(item: Item) {
+    if (admin && currentTime >= requestedStart(item).getTime()) {
+      setLateApprovalItem(item);
+      setLateApprovalChecked(false);
+      return;
+    }
+    void decide(item, "APPROVED");
+  }
+
+  async function confirmLateApproval() {
+    if (!lateApprovalItem || !lateApprovalChecked) return;
+    setLateApprovalSubmitting(true);
+    try {
+      await decide(lateApprovalItem, "APPROVED", true);
+    } finally {
+      setLateApprovalSubmitting(false);
+    }
+  }
+
   return (
     <section>
       {!admin && (
@@ -163,6 +217,8 @@ export function ConflictRequestsPage({ user, admin = false }: Props) {
             ["PENDING_TEAM", "PENDING_BOOKED_TEAM"].includes(item.status) &&
             item.participants.some((person) => person.userId === user.userId);
           const canAdmin = admin && item.status === "ESCALATED_TO_ADMIN";
+          const requestHasStarted = currentTime >= requestedStart(item).getTime();
+          const requestHasEnded = currentTime >= requestedEnd(item).getTime();
           return (
             <article
               key={item.conflictRequestId}
@@ -182,38 +238,60 @@ export function ConflictRequestsPage({ user, admin = false }: Props) {
                   <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold">
                     {item.priorityName} · {item.priorityScore}
                   </span>
-                  <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold">
-                    {item.status.replaceAll("_", " ")}
+                  <span
+                    className={`rounded-full px-3 py-1 text-xs font-bold ${
+                      requestHasEnded && active(item.status)
+                        ? "bg-red-100 text-red-800"
+                        : requestHasStarted && active(item.status)
+                          ? "bg-amber-100 text-amber-900"
+                          : "bg-slate-100 text-slate-800"
+                    }`}
+                  >
+                    {requestHasEnded && active(item.status)
+                      ? "REQUEST TIME EXCEEDED"
+                      : requestHasStarted && active(item.status)
+                        ? "REQUEST IN PROGRESS"
+                        : item.status.replaceAll("_", " ")}
                   </span>
                 </div>
               </div>
+
+              {requestHasEnded && active(item.status) && (
+                <div className="mt-4 rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-900">
+                  <p className="font-bold">Requested booking time exceeded</p>
+                  <p className="mt-1">
+                    The requested interval ended at {requestedEnd(item).toLocaleString()}.
+                    Approval is no longer available because no remaining booking time exists.
+                    The request can only be rejected or allowed to remain as an expired record.
+                  </p>
+                </div>
+              )}
+
+              {!requestHasEnded && requestHasStarted && active(item.status) && (
+                <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+                  <p className="font-bold">Requested booking has already started</p>
+                  <p className="mt-1">
+                    Admin approval requires explicit confirmation. Only the remaining time until {requestedEnd(item).toLocaleString()} can be approved.
+                  </p>
+                </div>
+              )}
+
               <div className="mt-4 grid gap-3 text-sm md:grid-cols-3">
-                <p>
-                  <b>Requester</b>
-                  <br />
-                  {item.requester.fullName}
-                  <br />
-                  {item.requesterPractice.name} / {item.requesterStream.name}
-                </p>
-                <p>
-                  <b>Booking owner</b>
-                  <br />
-                  {item.bookingOwner.fullName}
-                  <br />
-                  {item.bookingOwner.email}
-                </p>
-                <p>
-                  <b>Recipients</b>
-                  <br />
-                  {item.participants.map((p) => p.fullName).join(", ") ||
-                    "Admin"}
-                </p>
+                <p><b>Requested by</b><br />{item.requester?.fullName ?? "Unknown User"}<br />{item.requester?.email ?? ""}<br />{item.requesterPractice.name} / {item.requesterStream.name}</p>
+                <p><b>Booking owner</b><br />{item.bookingOwner?.fullName ?? "Unknown User"}<br />{item.bookingOwner?.email ?? ""}<br />{item.bookingPractice.name} / {item.bookingStream.name}</p>
+                <p><b>Responsible recipients</b><br />{item.participants.length ? item.participants.map((person) => `${person.fullName} (${person.email})`).join(", ") : "Admin"}</p>
               </div>
-              <div className="mt-4 rounded bg-slate-50 p-3 text-sm">
-                <b>Effective SLA:</b> {item.effectiveResponseMinutes} minutes · {" "}
-                <b>Escalates:</b> {new Date(item.escalateAt).toLocaleString()}
-                <br />
-                <b>Ends:</b> {new Date(item.expiresAt).toLocaleString()}
+              <div className="mt-4 grid gap-3 rounded bg-slate-50 p-3 text-sm md:grid-cols-2 lg:grid-cols-3">
+                <p><b>Request received at</b><br />{new Date(item.receivedAt || item.createdAt || "").toLocaleString()}</p>
+                <p><b>Requested date and time</b><br />{item.requestedDate} · {item.requestedStartTime} to {item.requestedEndTime}</p>
+                <p><b>Requested booking start</b><br />{new Date(item.requestedStartAt || `${item.requestedDate}T${item.requestedStartTime}:00`).toLocaleString()}</p>
+                <p><b>Priority</b><br />{item.priorityName} · {item.priorityScore}%</p>
+                <p><b>Team SLA</b><br />{item.effectiveResponseMinutes} minutes</p>
+                <p><b>Admin escalation due</b><br />{new Date(item.escalationDueAt || item.escalateAt).toLocaleString()}</p>
+                {(item.escalatedAt || item.escalatedToAdminAt) && <p><b>Escalated to Admin at</b><br />{new Date(item.escalatedAt || item.escalatedToAdminAt || "").toLocaleString()}</p>}
+                {item.resolvedAt && <p><b>Resolved at</b><br />{new Date(item.resolvedAt).toLocaleString()}</p>}
+                {!item.resolvedAt && item.closedAt && <p><b>Closed at</b><br />{new Date(item.closedAt).toLocaleString()}</p>}
+                <p><b>Requested interval ends</b><br />{new Date(item.expiresAt).toLocaleString()}</p>
               </div>
               <p className="mt-3 text-sm">
                 <b>Notes:</b> {item.notes}
@@ -234,11 +312,26 @@ export function ConflictRequestsPage({ user, admin = false }: Props) {
                   />
                   <div className="mt-3 flex gap-2">
                     <button
-                      onClick={() => void decide(item, "APPROVED")}
-                      className="rounded bg-emerald-700 px-4 py-2 font-bold text-white"
+                      type="button"
+                      disabled={admin && requestHasStarted}
+                      onClick={() => approve(item)}
+                      className="rounded bg-emerald-700 px-4 py-2 font-bold text-white disabled:cursor-not-allowed disabled:bg-slate-300"
                     >
-                      Approve
+                      {admin && requestHasEnded
+                        ? "Approval unavailable - time exceeded"
+                        : admin && requestHasStarted
+                          ? "Approval requires confirmation"
+                          : "Approve"}
                     </button>
+                    {admin && requestHasStarted && !requestHasEnded && (
+                      <button
+                        type="button"
+                        onClick={() => approve(item)}
+                        className="rounded border border-amber-600 bg-amber-50 px-4 py-2 font-bold text-amber-900"
+                      >
+                        Review late approval warning
+                      </button>
+                    )}
                     <button
                       onClick={() => void decide(item, "REJECTED")}
                       className="rounded bg-red-700 px-4 py-2 font-bold text-white"
@@ -257,6 +350,75 @@ export function ConflictRequestsPage({ user, admin = false }: Props) {
           );
         })}
       </div>
+
+      {lateApprovalItem && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="late-approval-title"
+        >
+          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="flex items-start gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-100 text-xl text-amber-800">!</div>
+              <div>
+                <h3 id="late-approval-title" className="text-xl font-bold text-slate-950">
+                  Requested time has already started
+                </h3>
+                <p className="mt-2 text-sm leading-6 text-slate-600">
+                  The requested slot started at {requestedStart(lateApprovalItem).toLocaleString()}.
+                  {currentTime >= requestedEnd(lateApprovalItem).getTime()
+                    ? "The requested interval has already ended. Approval is no longer available."
+                    : <>Approval will apply only to the remaining time until {requestedEnd(lateApprovalItem).toLocaleString()}. Elapsed time will not be transferred retroactively.</>}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+              <b>Before continuing:</b> verify that the remaining slot is still useful to the requester and that approving it will not disrupt current work.
+            </div>
+
+            {currentTime < requestedEnd(lateApprovalItem).getTime() && (
+              <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-lg border p-4">
+                <input
+                  type="checkbox"
+                  checked={lateApprovalChecked}
+                  onChange={(event) => setLateApprovalChecked(event.target.checked)}
+                  className="mt-1 h-4 w-4"
+                />
+                <span className="text-sm font-medium text-slate-800">
+                  I understand that the requested start time has passed and only the remaining time will be approved.
+                </span>
+              </label>
+            )}
+
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setLateApprovalItem(null);
+                  setLateApprovalChecked(false);
+                }}
+                className="rounded border px-4 py-2 font-bold text-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={
+                  !lateApprovalChecked ||
+                  lateApprovalSubmitting ||
+                  currentTime >= requestedEnd(lateApprovalItem).getTime()
+                }
+                onClick={() => void confirmLateApproval()}
+                className="rounded bg-amber-600 px-4 py-2 font-bold text-white disabled:cursor-not-allowed disabled:bg-slate-300"
+              >
+                {lateApprovalSubmitting ? "Approving..." : "Approve remaining time"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

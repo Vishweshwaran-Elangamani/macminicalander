@@ -62,8 +62,8 @@ type ConflictPriority = {
   priorityId: string;
   name: string;
   score: number;
-  responseMinutes: number;
-  finalDecisionBufferMinutes: number;
+  responseMinutes?: number;
+  finalDecisionBufferMinutes?: number;
 };
 
 type ApiDetail =
@@ -2007,8 +2007,8 @@ export function AdminCalendarPage({
                       <option value="">Select Priority</option>
                       {conflictPriorities.map((item) => (
                         <option key={item.priorityId} value={item.priorityId}>
-                          {item.name} · score {item.score} · SLA{" "}
-                          {item.responseMinutes} min
+                          {item.name} · {item.score}% priority · team gets{" "}
+                          {Math.max(100 - item.score, 1)}% of available time
                         </option>
                       ))}
                     </select>

@@ -990,6 +990,148 @@ async function discoverApprovedVmTerraformFolders(
   ).sort((left, right) => left.path.localeCompare(right.path));
 }
 
+type FolderTreeNode = {
+  name: string;
+  path: string;
+  type: "directory" | "file";
+  readable: boolean;
+  exists: boolean;
+  size?: number;
+  children?: FolderTreeNode[];
+};
+
+function isAllowedMacMiniPath(resolved: string) {
+  return (
+    resolved === allowedFolderRoot ||
+    resolved.startsWith(`${allowedFolderRoot}${path.sep}`)
+  );
+}
+
+async function buildFolderTree(
+  folderPath: string,
+  depth = 0,
+  limits = { maximumDepth: 5, maximumEntries: 300, count: 0 },
+): Promise<FolderTreeNode> {
+  const node: FolderTreeNode = {
+    name: path.basename(folderPath) || folderPath,
+    path: folderPath,
+    type: "directory",
+    readable: true,
+    exists: true,
+    children: [],
+  };
+  if (depth >= limits.maximumDepth || limits.count >= limits.maximumEntries) {
+    return node;
+  }
+  let entries;
+  try {
+    entries = await fs.readdir(folderPath, { withFileTypes: true });
+  } catch {
+    node.readable = false;
+    return node;
+  }
+  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+    if (limits.count >= limits.maximumEntries) break;
+    if (entry.isSymbolicLink() || shouldHideFolder(entry.name)) continue;
+    const entryPath = path.join(folderPath, entry.name);
+    limits.count += 1;
+    if (entry.isDirectory()) {
+      node.children!.push(await buildFolderTree(entryPath, depth + 1, limits));
+      continue;
+    }
+    if (!entry.isFile()) continue;
+    let size = 0;
+    let readable = true;
+    try {
+      size = (await fs.stat(entryPath)).size;
+      await fs.access(entryPath);
+    } catch {
+      readable = false;
+    }
+    node.children!.push({
+      name: entry.name,
+      path: entryPath,
+      type: "file",
+      readable,
+      exists: true,
+      size,
+    });
+  }
+  return node;
+}
+
+adminUiCompatRouter.get(
+  "/macmini-folders/inspect",
+  async (request, response, next) => {
+    try {
+      const requested = typeof request.query.path === "string"
+        ? request.query.path.trim()
+        : "";
+      if (!requested) {
+        response.status(422).json({ detail: "Mac Mini folder path is required." });
+        return;
+      }
+      const resolved = path.resolve(requested);
+      if (!isAllowedMacMiniPath(resolved)) {
+        response.status(403).json({
+          detail: `Folder path must be inside ${allowedFolderRoot}.`,
+          exists: false,
+          readable: false,
+          path: resolved,
+        });
+        return;
+      }
+      let stat;
+      try {
+        stat = await fs.stat(resolved);
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        response.status(code === "EACCES" ? 403 : 404).json({
+          detail: code === "EACCES"
+            ? "The folder exists but is not readable by the backend process."
+            : "The folder path does not exist on the Mac Mini.",
+          exists: code === "EACCES",
+          readable: false,
+          path: resolved,
+        });
+        return;
+      }
+      if (!stat.isDirectory()) {
+        response.status(422).json({
+          detail: "The supplied path exists but is a file. Enter a folder path.",
+          exists: true,
+          readable: true,
+          isDirectory: false,
+          path: resolved,
+        });
+        return;
+      }
+      const [tree, browseEntries, containsTerraform] = await Promise.all([
+        buildFolderTree(resolved),
+        fs.readdir(resolved, { withFileTypes: true }),
+        containsTerraformFile(resolved),
+      ]);
+      const directTerraformFiles = browseEntries
+        .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".tf"))
+        .map((entry) => entry.name)
+        .sort();
+      response.json({
+        path: resolved,
+        exists: true,
+        readable: tree.readable,
+        isDirectory: true,
+        containsTerraformConfiguration: containsTerraform,
+        directTerraformFiles,
+        tree,
+        inspectedAt: new Date().toISOString(),
+        limits: { maximumDepth: 5, maximumEntries: 300 },
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
 adminUiCompatRouter.get(
   "/macmini-folders/roots",
   async (_request, response, next) => {

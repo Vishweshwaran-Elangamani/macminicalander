@@ -16,8 +16,8 @@ const emptyPriority = (): Priority => ({
   name: "",
   code: "",
   score: 50,
-  responseMinutes: 60,
-  finalDecisionBufferMinutes: 5,
+  responseMinutes: 1,
+  finalDecisionBufferMinutes: 0,
   enabled: true,
 });
 
@@ -57,7 +57,7 @@ export function ConflictPriorityManager() {
           method: "POST",
           credentials: "include",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(priority),
+          body: JSON.stringify({ ...priority, responseMinutes: 1, finalDecisionBufferMinutes: 0 }),
         }),
       );
       setMessage(body.message || "Priority saved.");
@@ -79,8 +79,7 @@ export function ConflictPriorityManager() {
             Conflict priority and SLA
           </h2>
           <p className="mt-1 text-sm text-slate-600">
-            Effective SLA = minimum of configured response minutes and available
-            minutes before the requested start, after the final-decision buffer.
+            The score is a priority percentage. Each request calculates SLA from the actual difference between the current time and requested start time. Higher percentage means faster escalation.
           </p>
         </div>
         <button
@@ -123,7 +122,7 @@ export function ConflictPriorityManager() {
               />
             </label>
             <label>
-              <span className="text-xs font-bold">Score</span>
+              <span className="text-xs font-bold">Priority percentage</span>
               <input
                 type="number"
                 min="1"
@@ -135,34 +134,12 @@ export function ConflictPriorityManager() {
                 className="mt-1 h-10 w-full rounded border px-3"
               />
             </label>
-            <label>
-              <span className="text-xs font-bold">Team SLA min</span>
-              <input
-                type="number"
-                min="1"
-                max="1440"
-                value={priority.responseMinutes}
-                onChange={(e) =>
-                  update(index, { responseMinutes: Number(e.target.value) })
-                }
-                className="mt-1 h-10 w-full rounded border px-3"
-              />
-            </label>
-            <label>
-              <span className="text-xs font-bold">Final buffer min</span>
-              <input
-                type="number"
-                min="0"
-                max="240"
-                value={priority.finalDecisionBufferMinutes}
-                onChange={(e) =>
-                  update(index, {
-                    finalDecisionBufferMinutes: Number(e.target.value),
-                  })
-                }
-                className="mt-1 h-10 w-full rounded border px-3"
-              />
-            </label>
+            <div className="md:col-span-2">
+              <span className="text-xs font-bold">Dynamic SLA rule</span>
+              <div className="mt-1 rounded border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900">
+                Team gets {100 - Math.max(1, Math.min(99, priority.score))}% of each request's actual remaining time before Admin escalation.
+              </div>
+            </div>
             <div className="flex items-end gap-3">
               <label className="mb-2 flex items-center gap-2 text-sm">
                 <input

@@ -94,7 +94,7 @@ export function UserWorkspacePage({
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
     try {
-      const [o, b, d, calendarResponse] = await Promise.all([
+      const [o, b, d] = await Promise.all([
         fetch("/api/user/options", { credentials: "include" }),
         fetch("/api/user/bookings", { credentials: "include" }),
         fetch("/api/user/dashboard", { credentials: "include" }),
@@ -105,7 +105,6 @@ export function UserWorkspacePage({
       setOptions(await json(o));
       setBookings((await json(b)).bookings || []);
       setDays((await json(d)).days || []);
-      await json(calendarResponse);
     } catch (e) {
       setMessage(
         e instanceof Error ? e.message : "Unable to load User workspace.",
@@ -114,6 +113,20 @@ export function UserWorkspacePage({
   }, [month, year]);
   useEffect(() => {
     void load();
+  }, [load]);
+
+  useEffect(() => {
+    const refresh = () => void load();
+    window.addEventListener("macmini:calendar-updated", refresh);
+    const channel =
+      "BroadcastChannel" in window
+        ? new BroadcastChannel("macmini-calendar-updates")
+        : null;
+    if (channel) channel.onmessage = refresh;
+    return () => {
+      window.removeEventListener("macmini:calendar-updated", refresh);
+      channel?.close();
+    };
   }, [load]);
   const streams = useMemo(
     () =>
@@ -234,7 +247,7 @@ export function UserWorkspacePage({
                         key={stream.streamId}
                         className="rounded-full bg-blue-50 px-3 py-1 text-sm font-semibold text-blue-800"
                       >
-                        {stream.name} · {label}
+                        {stream.name} Â· {label}
                       </span>
                     );
                   })}
@@ -314,7 +327,7 @@ export function UserWorkspacePage({
                   {p.streams
                     .map(
                       (s) =>
-                        `${s.name} · ${
+                        `${s.name} Â· ${
                           (s.assignmentLevel ?? s.assignment_level)
                             ? `${(s.assignmentLevel ?? s.assignment_level)!.charAt(0)}${(s.assignmentLevel ?? s.assignment_level)!.slice(1).toLowerCase()} member`
                             : "Default User"
@@ -329,13 +342,7 @@ export function UserWorkspacePage({
       )}
       {page === "bookings" && (
         <section className="mt-6 space-y-3">
-          {bookings.length === 0 && !message && (
-              <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
-                <h2 className="text-lg font-bold text-slate-900">No bookings found</h2>
-                <p className="mt-2 text-sm text-slate-600">Bookings created by this account will appear here.</p>
-              </div>
-            )}
-            {bookings.map((b) => (
+          {bookings.map((b) => (
             <article
               key={b.bookingId}
               className="rounded-xl border bg-white p-5"
@@ -344,10 +351,10 @@ export function UserWorkspacePage({
                 <div>
                   <b>{b.stream.name}</b>
                   <p className="text-sm text-slate-600">
-                    {b.practice.name} · {b.vms.map((v) => v.vmName).join(", ")}
+                    {b.practice.name} Ã‚Â· {b.vms.map((v) => v.vmName).join(", ")}
                   </p>
                   <p className="mt-1 text-sm">
-                    {b.startDate} to {b.endDate} · {" "}
+                    {b.startDate} to {b.endDate} Ã‚Â·{" "}
                     {b.fullDay ? "Full day" : `${b.startTime} to ${b.endTime}`}
                   </p>
                 </div>
@@ -534,6 +541,5 @@ export function UserWorkspacePage({
         </div>
       )}
     </>
-  );  
+  );
 }
-

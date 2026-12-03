@@ -17,7 +17,11 @@ export async function processConflictEscalations(
         expiresAt: { $gt: now },
       },
       {
-        $set: { status: "ESCALATED_TO_ADMIN", escalatedToAdminAt: now },
+        $set: {
+          status: "ESCALATED_TO_ADMIN",
+          escalatedAt: now,
+          escalatedToAdminAt: now,
+        },
         $push: {
           history: {
             action: "ESCALATED_TO_ADMIN",
