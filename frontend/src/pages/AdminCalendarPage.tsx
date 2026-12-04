@@ -1,3 +1,4 @@
+import { streamColour } from "../components/admin/streamColours";
 import { ProfessionalCalendarGrid } from "../components/admin/ProfessionalCalendarGrid";
 import { StreamApprovedVmsPanel } from "../components/admin/StreamApprovedVmsPanel";
 import {
@@ -1710,15 +1711,38 @@ export function AdminCalendarPage({
                 <ChevronRight />
               </button>
             </div>
+            <div className="flex flex-wrap gap-2 border-b px-4 py-3">
+              {Array.from(
+                new Set(
+                  (bookings ?? []).map(
+                    (b) =>
+                      b.stream?.name ??
+                      b.streamName ??
+                      (b.bookingType === "ADMIN_TEAM" ? "All Streams" : "Unknown Stream"),
+                  ),
+                ),
+              )
+                .sort()
+                .map((name) => {
+                  const c = streamColour(name);
+                  return (
+                    <span
+                      key={name}
+                      className="inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-bold"
+                      style={{ backgroundColor: c.bg, borderColor: c.border, color: c.text }}
+                    >
+                      <span className="h-2 w-2 rounded-full" style={{ backgroundColor: c.dot }} />
+                      {name === "All Streams" ? "Admin Team (all streams)" : name}
+                    </span>
+                  );
+                })}
+            </div>
             {view === "calendar" ? (
               <ProfessionalCalendarGrid
                 key={`${year}-${month}`}
                 year={year}
                 month={month}
                 bookings={bookings}
-                colorForStatus={(bookingStatus) =>
-                  colors[bookingStatus] || "border-slate-400 " + "bg-slate-50"
-                }
                 onRangeConfirm={async (confirmedStart, confirmedEnd) => {
                   const allowed = await validateUserSelectedRange(
                     confirmedStart,
@@ -2135,13 +2159,23 @@ export function AdminCalendarPage({
                         onChange={(event) => setPurpose(event.target.value)}
                         className="mt-2 h-11 w-full rounded border px-3"
                       >
-                        <option value="">Select purpose</option>
+                        <option value="">
+                          {(purposes ?? []).length === 0
+                            ? "No purposes available"
+                            : "Select purpose"}
+                        </option>
                         {(purposes ?? []).map((item) => (
                           <option key={item.purposeId} value={item.purposeId}>
                             {item.name}
                           </option>
                         ))}
                       </select>
+                      {(purposes ?? []).length === 0 && (
+                        <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                          No purposes are available for you yet. Ask an Admin to add an
+                          active USER purpose in Calendar Configuration.
+                        </p>
+                      )}
                     </label>
 
                     {bookingType === "STREAM" && (
