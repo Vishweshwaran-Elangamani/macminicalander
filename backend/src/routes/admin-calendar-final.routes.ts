@@ -189,6 +189,12 @@ adminCalendarFinalRouter.get(
         expected_vm_name: item.expectedVmName ?? null,
         terraformFolder: item.terraformFolder ?? null,
         terraform_folder: item.terraformFolder ?? null,
+        folderPath: item.terraformFolder ?? null,
+        folder_path: item.terraformFolder ?? null,
+        terraformStatePath: item.terraformStatePath ?? null,
+        terraform_state_path: item.terraformStatePath ?? null,
+        statePath: item.terraformStatePath ?? null,
+        state_path: item.terraformStatePath ?? null,
         enabled: item.enabled,
       }));
       res.json({

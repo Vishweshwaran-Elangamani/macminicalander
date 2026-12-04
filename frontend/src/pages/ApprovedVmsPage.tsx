@@ -307,42 +307,92 @@ export function ApprovedVmsPage() {
           fabric.name,
         ]),
       );
-      const normalizedApprovedVms = (vmData.approvedVms || []).map(
-        (vm: Record<string, unknown>) => ({
-          template_id: vm.template_id ?? vm.templateId ?? vm.approvedVmId ?? "",
-          practice_id: vm.practice_id ?? vm.practiceId ?? "",
-          fabric_id: vm.fabric_id ?? vm.fabricId ?? vm.streamId ?? "",
-          display_name:
-            vm.display_name ??
-            vm.displayName ??
-            vm.terraform_folder?.split("/").filter(Boolean).at(-1) ??
-            vm.terraformFolder?.split("/").filter(Boolean).at(-1) ??
-            "Configuration folder",
-          vm_system_name:
-            vm.vm_system_name ?? vm.expected_vm_name ?? vm.expectedVmName ?? "",
-          configuration_folder:
-            vm.configuration_folder ??
+      const normalizedApprovedVms: ApprovedVm[] = (
+        vmData.approvedVms || []
+      ).map((vm: Record<string, unknown>) => {
+        const templateId = String(
+          vm.template_id ??
+            vm.templateId ??
+            vm.approvedVmId ??
+            "",
+        );
+       
+        const practiceIdValue = String(
+          vm.practice_id ??
+            vm.practiceId ??
+            "",
+        );
+       
+        const fabricIdValue = String(
+          vm.fabric_id ??
+            vm.fabricId ??
+            vm.streamId ??
+            "",
+        );
+       
+        const configurationFolder = String(
+          vm.configuration_folder ??
             vm.terraform_folder ??
             vm.terraformFolder ??
             "",
+        );
+       
+        const configurationFolderName =
+          configurationFolder
+            .split("/")
+            .filter(Boolean)
+            .at(-1) ?? "Configuration folder";
+       
+        const stateFileValue =
+          vm.state_file ??
+          vm.terraform_state_path ??
+          vm.terraformStatePath ??
+          null;
+       
+        return {
+          template_id: templateId,
+          practice_id: practiceIdValue,
+          fabric_id: fabricIdValue,
+       
+          display_name: String(
+            vm.display_name ??
+              vm.displayName ??
+              configurationFolderName,
+          ),
+       
+          vm_system_name: String(
+            vm.vm_system_name ??
+              vm.expected_vm_name ??
+              vm.expectedVmName ??
+              "",
+          ),
+       
+          configuration_folder: configurationFolder,
+       
           state_file:
-            vm.state_file ??
-            vm.terraform_state_path ??
-            vm.terraformStatePath ??
-            null,
-          enabled: vm.enabled === true || vm.enabled === 1 ? 1 : 0,
-          practice_name:
+            typeof stateFileValue === "string"
+              ? stateFileValue
+              : null,
+       
+          enabled:
+            vm.enabled === true || vm.enabled === 1
+              ? 1
+              : 0,
+       
+          practice_name: String(
             vm.practice_name ??
-            practiceLookup.get(vm.practice_id ?? vm.practiceId ?? "") ??
-            "Unknown practice",
-          fabric_name:
+              practiceLookup.get(practiceIdValue) ??
+              "Unknown practice",
+          ),
+       
+          fabric_name: String(
             vm.fabric_name ??
-            fabricLookup.get(
-              vm.fabric_id ?? vm.fabricId ?? vm.streamId ?? "",
-            ) ??
-            "Unknown fabric",
-        }),
-      );
+              fabricLookup.get(fabricIdValue) ??
+              "Unknown fabric",
+          ),
+        };
+      });
+       
       setApprovedVms(normalizedApprovedVms);
     } catch (requestError) {
       setError(

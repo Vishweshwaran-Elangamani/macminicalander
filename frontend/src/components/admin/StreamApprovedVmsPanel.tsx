@@ -15,9 +15,25 @@ type StreamInformation = {
   practiceName: string;
 };
 
+type ApprovedVmApiRecord = Partial<ApprovedVm> & {
+  template_id?: string;
+  approvedVmId?: string;
+  vm_name?: string;
+  expectedVmName?: string | null;
+  expected_vm_name?: string | null;
+  terraformFolder?: string | null;
+  terraform_folder?: string | null;
+  folder_path?: string | null;
+  terraformStatePath?: string | null;
+  terraform_state_path?: string | null;
+  state_path?: string | null;
+};
+ 
 type StreamVmResponse = {
   stream?: StreamInformation;
-  approvedVms?: ApprovedVm[];
+  approvedVms?: ApprovedVmApiRecord[];
+  approved_vms?: ApprovedVmApiRecord[];
+  vms?: ApprovedVmApiRecord[];
   detail?: string;
 };
 
@@ -82,7 +98,38 @@ export function StreamApprovedVmsPanel({
 
           setStreamInformation(data.stream || null);
 
-          setApprovedVms(data.approvedVms || []);
+          const vmRecords =
+            data.approvedVms ?? data.approved_vms ?? data.vms ?? [];
+ 
+          setApprovedVms(
+            vmRecords.map((vm) => ({
+              templateId: String(
+                vm.templateId ??
+                  vm.template_id ??
+                  vm.approvedVmId ??
+                  "",
+              ),
+              vmName: String(
+                vm.vmName ??
+                  vm.vm_name ??
+                  vm.expectedVmName ??
+                  vm.expected_vm_name ??
+                  "Unknown VM",
+              ),
+              folderPath:
+                vm.folderPath ??
+                vm.folder_path ??
+                vm.terraformFolder ??
+                vm.terraform_folder ??
+                null,
+              statePath:
+                vm.statePath ??
+                vm.state_path ??
+                vm.terraformStatePath ??
+                vm.terraform_state_path ??
+                null,
+            })),
+          );
         })
         .catch((requestError) => {
           if (
