@@ -1,4 +1,5 @@
-﻿====================================================================================================
+﻿
+====================================================================================================
 FILE NAME     : package-lock.json
 RELATIVE PATH : backend\package-lock.json
 ABSOLUTE PATH : D:\Macmini\macminicalander\backend\package-lock.json
