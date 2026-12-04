@@ -48,7 +48,6 @@ const createSchema = z.object({
 const decisionSchema = z.object({
   decision: z.enum(["APPROVED", "REJECTED"]),
   note: z.string().trim().min(3).max(1000),
-  lateApprovalAcknowledged: z.boolean().optional().default(false),
 });
 const prioritySchema = z.object({
   priorityId: z.string().optional(),
@@ -60,8 +59,13 @@ const prioritySchema = z.object({
     .max(30)
     .transform((v) => v.toUpperCase()),
   score: z.coerce.number().int().min(1).max(100),
-  responseMinutes: z.coerce.number().optional(),
-  finalDecisionBufferMinutes: z.coerce.number().optional(),
+  responseMinutes: z.coerce.number().int().min(1).max(1440),
+  finalDecisionBufferMinutes: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(240)
+    .default(5),
   enabled: z.coerce.boolean().default(true),
 });
 const mins = (value: string) => {
@@ -76,19 +80,6 @@ const localDate = () => {
     String(d.getDate()).padStart(2, "0"),
   ].join("-");
 };
-/**
- * score is the configured priority percentage.
- * Team response percentage = 100 - score.
- * Dynamic SLA = time difference to requested start Ã— team response percentage.
- */
-function dynamicSlaMinutes(differenceMinutes: number, scoreValue: number) {
-  const score = Math.max(1, Math.min(99, Math.round(scoreValue)));
-  return Math.max(
-    1,
-    Math.floor((differenceMinutes * (100 - score)) / 100),
-  );
-}
-
 const assignmentRows = (doc: any): Assignment[] =>
   Array.isArray(doc?.assignments) && doc.assignments.length
     ? doc.assignments.map((x: any) => ({
@@ -114,8 +105,8 @@ async function defaults(userId: string) {
       name: "High",
       code: "HIGH",
       score: 70,
-      responseMinutes: 1,
-      finalDecisionBufferMinutes: 0,
+      responseMinutes: 25,
+      finalDecisionBufferMinutes: 5,
       enabled: true,
       createdBy: userId,
     },
@@ -124,8 +115,8 @@ async function defaults(userId: string) {
       name: "Medium",
       code: "MEDIUM",
       score: 50,
-      responseMinutes: 1,
-      finalDecisionBufferMinutes: 0,
+      responseMinutes: 60,
+      finalDecisionBufferMinutes: 5,
       enabled: true,
       createdBy: userId,
     },
@@ -134,8 +125,8 @@ async function defaults(userId: string) {
       name: "Low",
       code: "LOW",
       score: 20,
-      responseMinutes: 1,
-      finalDecisionBufferMinutes: 0,
+      responseMinutes: 120,
+      finalDecisionBufferMinutes: 5,
       enabled: true,
       createdBy: userId,
     },
@@ -305,6 +296,9 @@ async function transfer(item: any) {
     reason: `Approved conflict request: ${item.notes}`,
     status: "CONFIRMED",
     approvedVmIds: [],
+    sourceConflictRequestId: item.conflictRequestId,
+    conflictGrantedByUserId: item.bookingOwnerUserId,
+    conflictOriginalReservationId: item.bookingId,
   });
   return created.reservationId as string;
 }
@@ -350,19 +344,14 @@ conflictRequestRouter.post(
     try {
       const b = prioritySchema.parse(q.body),
         a = actor(r);
-      const priorityDocument = {
-        ...b,
-        responseMinutes: 1,
-        finalDecisionBufferMinutes: 0,
-      };
       const p = b.priorityId
         ? await ConflictPriorityModel.findOneAndUpdate(
             { priorityId: b.priorityId },
-            { $set: { ...priorityDocument, updatedBy: a.userId } },
+            { $set: { ...b, updatedBy: a.userId } },
             { new: true, runValidators: true },
           )
         : await ConflictPriorityModel.create({
-            ...priorityDocument,
+            ...b,
             priorityId: randomUUID(),
             createdBy: a.userId,
           });
@@ -409,13 +398,11 @@ conflictRequestRouter.post(
         });
         return;
       }
-      if (
-        b.requesterPracticeId === booking.practiceId &&
-        b.requesterStreamId === booking.streamId
-      ) {
+      if (b.requesterStreamId === booking.streamId) {
         r.status(422).json({
           detail:
-            "Conflict requests must come from a different Practice or Stream than the booked team.",
+            "Users from the same Stream cannot raise conflict requests against each other. Select a booking owned by a different Stream.",
+          code: "SAME_STREAM_CONFLICT_NOT_ALLOWED",
         });
         return;
       }
@@ -429,6 +416,21 @@ conflictRequestRouter.post(
         });
         return;
       }
+      if (end - start < 60) {
+        r.status(422).json({
+          detail: "A conflict request must be at least 1 hour (60 minutes).",
+          code: "MINIMUM_ONE_HOUR_REQUIRED",
+        });
+        return;
+      }
+      if (booking.sourceConflictRequestId) {
+        r.status(409).json({
+          detail:
+            "This interval was assigned through an approved conflict request and cannot receive another conflict request.",
+          code: "TRANSFERRED_SLOT_CONFLICT_LOCKED",
+        });
+        return;
+      }
       const priority: any = await ConflictPriorityModel.findOne({
         priorityId: b.priorityId,
         enabled: true,
@@ -437,24 +439,35 @@ conflictRequestRouter.post(
         r.status(422).json({ detail: "Selected priority is unavailable." });
         return;
       }
+      const today = localDate();
       const now = new Date();
       const endAt = new Date(`${b.requestedDate}T${b.requestedEndTime}:00`);
       const startAt = new Date(`${b.requestedDate}T${b.requestedStartTime}:00`);
       if (endAt.getTime() <= now.getTime()) {
-        r.status(422).json({ detail: "The requested interval has already ended." });
-        return;
-      }
-      const differenceMinutes = Math.floor(
-        (startAt.getTime() - now.getTime()) / 60000,
-      );
-      if (differenceMinutes <= 0) {
         r.status(422).json({
-          detail: "Requested start time must be in the future for percentage-based SLA calculation.",
+          detail: "The requested interval has already ended.",
         });
         return;
       }
-      const effective = dynamicSlaMinutes(differenceMinutes, priority.score);
-      const escalationDueAt = new Date(now.getTime() + effective * 60_000);
+      // Future interval uses its start cutoff. Ongoing/full-day interval uses its end cutoff so remaining time can still be requested.
+      const referenceAt =
+        b.requestedDate === today && startAt.getTime() <= now.getTime()
+          ? endAt
+          : startAt;
+      const available =
+        Math.floor((referenceAt.getTime() - now.getTime()) / 60000) -
+        priority.finalDecisionBufferMinutes;
+      if (available <= 0) {
+        r.status(422).json({
+          detail:
+            "Not enough remaining time before the requested interval ends. Choose a later end time or a smaller final-decision buffer.",
+        });
+        return;
+      }
+      const effective = Math.max(
+        1,
+        Math.min(priority.responseMinutes, available),
+      );
       if (
         await ConflictRequestModel.exists({
           bookingId: b.bookingId,
@@ -488,16 +501,13 @@ conflictRequestRouter.post(
           priorityId: priority.priorityId,
           priorityName: priority.name,
           priorityScore: priority.score,
-          configuredResponseMinutes: effective,
+          configuredResponseMinutes: priority.responseMinutes,
           effectiveResponseMinutes: effective,
-          finalDecisionBufferMinutes: 0,
+          finalDecisionBufferMinutes: priority.finalDecisionBufferMinutes,
           notes: b.notes,
           ...rec,
           status: "PENDING_TEAM",
-          receivedAt: now,
-          requestedStartAt: startAt,
-          escalationDueAt,
-          escalateAt: escalationDueAt,
+          escalateAt: new Date(now.getTime() + effective * 60000),
           expiresAt: endAt,
           history: [
             {
@@ -626,29 +636,6 @@ async function decide(
       });
       return;
     }
-    const now = new Date();
-    const requestStart = item.requestedStartAt
-      ? new Date(item.requestedStartAt)
-      : new Date(`${item.requestedDate}T${item.requestedStartTime}:00`);
-    const requestEnd = new Date(`${item.requestedDate}T${item.requestedEndTime}:00`);
-    const isLateApproval =
-      admin && b.decision === "APPROVED" && now >= requestStart;
-
-    if (isLateApproval && now >= requestEnd) {
-      r.status(409).json({
-        detail: "The requested interval has already ended and cannot be approved.",
-        code: "REQUEST_INTERVAL_ENDED",
-      });
-      return;
-    }
-    if (isLateApproval && !b.lateApprovalAcknowledged) {
-      r.status(422).json({
-        detail: "The requested start time has passed. Acknowledge the warning before approving the remaining time.",
-        code: "LATE_APPROVAL_ACKNOWLEDGEMENT_REQUIRED",
-      });
-      return;
-    }
-
     let approvedReservationId: null | string = null;
     if (b.decision === "APPROVED") approvedReservationId = await transfer(item);
     item.status = b.decision;

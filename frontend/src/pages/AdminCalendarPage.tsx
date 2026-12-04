@@ -44,6 +44,9 @@ type B = {
   removedOpenForBooking: boolean | null;
   vms: VM[];
   overrideHistory: unknown[];
+  sourceConflictRequestId?: string | null;
+  conflictRequestLocked?: boolean;
+  conflictRequestLockedReason?: string | null;
 };
 type Block = {
   block_id: string;
@@ -1779,7 +1782,7 @@ export function AdminCalendarPage({
                     className={`grid w-full grid-cols-6 gap-3 border-l-4 p-4 text-left ${colors[b.status] || ""}`}
                   >
                     <b>
-                      {b.startDate}  →  {b.endDate}
+                      {b.startDate}  â†’  {b.endDate}
                     </b>
                     <span>
                       {b.createdBy?.fullName ||
@@ -1924,6 +1927,7 @@ export function AdminCalendarPage({
                 </div>
                 {isUserViewer &&
                   !ownedBookingIds.has(selected.bookingId) &&
+                  !selected.conflictRequestLocked &&
                   selected.status !== "ADMIN_TEAM" &&
                   !bookingHasEnded(
                     selected.endDate,
@@ -1937,7 +1941,16 @@ export function AdminCalendarPage({
                       Request occupied time
                     </button>
                   )}
-                {(selected.overrideHistory?.length ?? 0) > 0 && (
+                {isUserViewer && selected.conflictRequestLocked && (
+                  <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
+                    <p className="font-bold">Conflict request unavailable</p>
+                    <p className="mt-1">
+                      {selected.conflictRequestLockedReason ||
+                        "This interval was assigned through an approved conflict request. No additional conflict request can be raised for this occupied interval."}
+                    </p>
+                  </div>
+                )}
+                                {(selected.overrideHistory?.length ?? 0) > 0 && (
                   <div className="mt-5">
                     <b>Override History</b>
                     <pre className="mt-2 overflow-auto rounded bg-slate-950 p-3 text-xs text-white">
@@ -1963,7 +1976,7 @@ export function AdminCalendarPage({
                   </button>
                 </div>
                 <div className="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm">
-                  <b>Occupied booking:</b> {selected.startDate} · {" "}
+                  <b>Occupied booking:</b> {selected.startDate} Â· {" "}
                   {selected.fullDay
                     ? "00:00 to 23:59"
                     : `${selected.startTime} to ${selected.endTime}`}
@@ -2031,7 +2044,7 @@ export function AdminCalendarPage({
                       <option value="">Select Priority</option>
                       {conflictPriorities.map((item) => (
                         <option key={item.priorityId} value={item.priorityId}>
-                          {item.name} · {item.score}% priority · team gets{" "}
+                          {item.name} Â· {item.score}% priority Â· team gets{" "}
                           {Math.max(100 - item.score, 1)}% of available time
                         </option>
                       ))}

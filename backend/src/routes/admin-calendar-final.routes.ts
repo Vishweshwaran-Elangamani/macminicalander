@@ -464,6 +464,17 @@ async function create(req: any, res: any, next: any, team = false) {
         });
         return;
       }
+
+      if (
+        !slot.fullDay &&
+        minutes(slot.endTime) - minutes(slot.startTime) < 60
+      ) {
+        res.status(422).json({
+          detail: `Booking duration on ${slot.date} must be at least 1 hour (60 minutes).`,
+          code: "MINIMUM_ONE_HOUR_REQUIRED",
+        });
+        return;
+      }
     }
 
     /*

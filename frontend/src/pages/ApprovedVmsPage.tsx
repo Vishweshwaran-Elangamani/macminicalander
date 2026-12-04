@@ -116,7 +116,7 @@ function FolderTree({
         title={node.path}
       >
         <span aria-hidden="true">
-          {node.type === "directory" ? "📁" : "📄"}
+          {node.type === "directory" ? "ðŸ“" : "ðŸ“„"}
         </span>
         <span className="min-w-0 flex-1 truncate font-mono">{node.name}</span>
         {!node.readable && <span className="font-bold">Not readable</span>}
@@ -994,7 +994,7 @@ export function ApprovedVmsPage() {
 
                           <p className="mt-1 text-sm text-slate-600">
                             {vm.practice_name}
-                            {" â€¢ "}
+                            {" Ã¢â‚¬Â¢ "}
                             {vm.fabric_name}
                           </p>
 
@@ -1289,7 +1289,7 @@ export function ApprovedVmsPage() {
 
                         {folderValidated &&
                           folderSelectionMode === "browse" &&
-                          detectedVmNames.length < 0 && (
+                          detectedVmNames.length > 0 && (
                             <label className="block">
                               <span className="text-sm font-bold text-slate-700">
                                 Detected VM Name
