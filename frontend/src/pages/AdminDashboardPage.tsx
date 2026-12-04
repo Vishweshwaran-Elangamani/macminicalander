@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 
 import type { AdminPage } from "../components/layout/AdminShell";
-import { ThreeDayOccupancyCard } from "../components/admin/ThreeDayOccupancyCard";
+import { DateWheelCard } from "../components/admin/DateWheelCard";
 
 type AdminDashboardPageProps = {
   onNavigate: (page: AdminPage) => void;
@@ -59,40 +59,42 @@ export function AdminDashboardPage({ onNavigate }: AdminDashboardPageProps) {
         </p>
       </section>
 
-      <ThreeDayOccupancyCard
-        onOpenCalendar={(date) => {
-          sessionStorage.setItem("fabric-control-calendar-focus-date", date);
+      <div className="mt-6 grid items-start gap-6 lg:grid-cols-[26rem_1fr]">
+        <DateWheelCard
+          onOpenCalendar={(date) => {
+            sessionStorage.setItem("fabric-control-calendar-focus-date", date);
 
-          onNavigate("calendar");
-        }}
-      />
+            onNavigate("calendar");
+          }}
+        />
 
-      <section className="mt-6 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-        {modules.map((module) => {
-          const Icon = module.icon;
+        <section className="grid gap-5 sm:grid-cols-2">
+          {modules.map((module) => {
+            const Icon = module.icon;
 
-          return (
-            <button
-              key={module.title}
-              type="button"
-              onClick={() => onNavigate(module.page)}
-              className="rounded-xl border border-slate-200 bg-white p-6 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md"
-            >
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
-                <Icon className="h-6 w-6" />
-              </div>
+            return (
+              <button
+                key={module.title}
+                type="button"
+                onClick={() => onNavigate(module.page)}
+                className="rounded-xl border border-slate-200 bg-white p-6 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-brand-purple/40 hover:shadow-md"
+              >
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
+                  <Icon className="h-6 w-6" />
+                </div>
 
-              <h2 className="mt-4 text-lg font-bold text-slate-950">
-                {module.title}
-              </h2>
+                <h2 className="mt-4 text-lg font-bold text-slate-950">
+                  {module.title}
+                </h2>
 
-              <p className="mt-2 text-sm leading-6 text-slate-600">
-                {module.description}
-              </p>
-            </button>
-          );
-        })}
-      </section>
+                <p className="mt-2 text-sm leading-6 text-slate-600">
+                  {module.description}
+                </p>
+              </button>
+            );
+          })}
+        </section>
+      </div>
     </>
   );
 }

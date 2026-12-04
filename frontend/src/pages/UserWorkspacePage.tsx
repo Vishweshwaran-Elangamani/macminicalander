@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus, X } from "lucide-react";
 import type { AuthUser } from "../types/auth";
 import type { UserPage } from "../components/layout/UserShell";
+import { streamColour } from "../components/admin/streamColours";
 import { AdminCalendarPage } from "./AdminCalendarPage";
 type VM = { templateId: string; displayName: string; vmName: string };
 type AssignmentLevel = "PRIMARY" | "SECONDARY" | "TERTIARY";
@@ -59,6 +60,38 @@ async function json(response: Response) {
     );
   return body;
 }
+type BookingState = "upcoming" | "completed" | "cancelled";
+type BookingFilter = "all" | BookingState;
+
+function bookingState(b: Booking): BookingState {
+  if (["CANCELLED", "REJECTED"].includes(b.status)) return "cancelled";
+  return b.endDate < key(new Date()) ? "completed" : "upcoming";
+}
+
+function daysFromToday(date: string) {
+  const [y, m, d] = date.split("-").map(Number);
+  const today = new Date();
+  const a = Date.UTC(y, m - 1, d);
+  const b = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  return Math.round((a - b) / 86400000);
+}
+
+function whenLabel(b: Booking) {
+  const state = bookingState(b);
+  if (state === "cancelled") return b.status === "REJECTED" ? "Rejected" : "Cancelled";
+  if (state === "completed") return "Completed";
+  const start = daysFromToday(b.startDate);
+  if (start > 1) return `Starts in ${start} days`;
+  if (start === 1) return "Starts tomorrow";
+  return "Happening today";
+}
+
+const STATE_STYLE: Record<BookingState, string> = {
+  upcoming: "bg-emerald-100 text-emerald-800",
+  completed: "bg-slate-100 text-slate-600",
+  cancelled: "bg-red-100 text-red-700",
+};
+
 function key(d: Date) {
   return [
     d.getFullYear(),
@@ -98,6 +131,8 @@ export function UserWorkspacePage({
   const [cancelTarget, setCancelTarget] = useState<Booking | null>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [cancelError, setCancelError] = useState("");
+  const [filter, setFilter] = useState<BookingFilter>("all");
+  const [search, setSearch] = useState("");
   const load = useCallback(async () => {
     try {
       const [o, b, d] = await Promise.all([
@@ -382,7 +417,8 @@ export function UserWorkspacePage({
           {bookings.map((b) => (
             <article
               key={b.bookingId}
-              className="rounded-xl border bg-white p-5"
+              className="rounded-xl border border-l-4 bg-white p-5"
+              style={{ borderLeftColor: streamColour(b.stream?.name ?? "").dot }}
             >
               <div className="flex flex-wrap justify-between gap-3">
                 <div>
@@ -395,13 +431,16 @@ export function UserWorkspacePage({
                     {b.fullDay ? "Full day" : `${b.startTime} to ${b.endTime}`}
                   </p>
                 </div>
-                <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold">
-                  {["CANCELLED", "REJECTED"].includes(b.status)
-                    ? b.status
-                    : historical(b)
-                      ? "COMPLETED"
-                      : b.status}
-                </span>
+                <div className="text-right">
+                  <span className={`rounded-full px-3 py-1 text-xs font-bold ${STATE_STYLE[bookingState(b)]}`}>
+                    {["CANCELLED", "REJECTED"].includes(b.status)
+                      ? b.status
+                      : historical(b)
+                        ? "COMPLETED"
+                        : b.status}
+                  </span>
+                  <p className="mt-2 text-xs font-semibold text-slate-500">{whenLabel(b)}</p>
+                </div>
               </div>
               {!historical(b) &&
                 !["CANCELLED", "REJECTED"].includes(b.status) && (
@@ -500,11 +539,19 @@ export function UserWorkspacePage({
                   onChange={(e) => setPurpose(e.target.value)}
                   className="mt-1 h-11 w-full rounded border px-3"
                 >
-                  <option value="">Select Purpose</option>
+                  <option value="">
+                    {options.purposes.length === 0 ? "No purposes available" : "Select Purpose"}
+                  </option>
                   {options.purposes.map((p) => (
                     <option key={p.purposeId}>{p.name}</option>
                   ))}
                 </select>
+                {options.purposes.length === 0 && (
+                  <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                    No purposes are available for you yet. Ask an Admin to add an active USER purpose in
+                    Calendar Configuration.
+                  </p>
+                )}
               </label>
               <label>
                 Start Date

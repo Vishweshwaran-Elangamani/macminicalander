@@ -1,3 +1,4 @@
+import { streamColour } from "./streamColours";
 import {
   CalendarRange,
   Check,
@@ -102,7 +103,7 @@ type ProfessionalCalendarGridProps = {
   year: number;
   month: number;
   bookings: CalendarGridBooking[];
-  colorForStatus: (status: string) => string;
+  colorForStatus?: (status: string) => string;
   onRangeConfirm: (startDate: string, endDate: string) => void;
   onBookingOpen: (booking: CalendarGridBooking, clickedDate: string) => void;
 };
@@ -183,7 +184,6 @@ export function ProfessionalCalendarGrid({
   year,
   month,
   bookings,
-  colorForStatus,
   onRangeConfirm,
   onBookingOpen,
 }: ProfessionalCalendarGridProps) {
@@ -920,10 +920,13 @@ export function ProfessionalCalendarGrid({
 
                           onBookingOpen(booking, date);
                         }}
-                        className={[
-                          "block w-full rounded border-l-4 px-2 py-1.5 text-left text-xs shadow-sm transition hover:brightness-95",
-                          colorForStatus(booking.status),
-                        ].join(" ")}
+                        className="block w-full rounded border border-l-4 px-2 py-1.5 text-left text-xs shadow-sm transition hover:brightness-95"
+                        style={{
+                          backgroundColor: streamColour(gridStreamName(booking)).bg,
+                          borderColor: streamColour(gridStreamName(booking)).border,
+                          borderLeftColor: streamColour(gridStreamName(booking)).dot,
+                          color: streamColour(gridStreamName(booking)).text,
+                        }}
                       >
                         <span className="block truncate text-sm font-bold">
                           {gridStreamName(booking) === "All Streams"
@@ -936,6 +939,12 @@ export function ProfessionalCalendarGrid({
 
                           {booking.purpose ? ` · ${booking.purpose}` : ""}
                         </span>
+
+                        {!["CONFIRMED", "ADMIN_BOOKING", "COMPLETED"].includes(booking.status) && (
+                          <span className="mt-1 inline-flex rounded-md bg-white/80 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-700">
+                            {booking.status.replace(/_/g, " ")}
+                          </span>
+                        )}
 
                         {booking.fullDay ||
                         (booking.startTime === "00:00" &&
