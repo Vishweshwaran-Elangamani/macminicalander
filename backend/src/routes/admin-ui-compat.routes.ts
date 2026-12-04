@@ -329,11 +329,7 @@ adminUiCompatRouter.get("/full-calendar", async (request, response, next) => {
     const selectedMonth = Number(month);
     const displayStart =
       Number.isInteger(selectedYear) && Number.isInteger(selectedMonth)
-        ? [
-            selectedYear,
-            String(selectedMonth).padStart(2, "0"),
-            "01",
-          ].join("-")
+        ? [selectedYear, String(selectedMonth).padStart(2, "0"), "01"].join("-")
         : "";
     const nextMonthDaySeven = displayStart
       ? new Date(selectedYear, selectedMonth, 7)
@@ -1064,11 +1060,12 @@ adminUiCompatRouter.get(
   "/macmini-folders/inspect",
   async (request, response, next) => {
     try {
-      const requested = typeof request.query.path === "string"
-        ? request.query.path.trim()
-        : "";
+      const requested =
+        typeof request.query.path === "string" ? request.query.path.trim() : "";
       if (!requested) {
-        response.status(422).json({ detail: "Mac Mini folder path is required." });
+        response
+          .status(422)
+          .json({ detail: "Mac Mini folder path is required." });
         return;
       }
       const resolved = path.resolve(requested);
@@ -1087,9 +1084,10 @@ adminUiCompatRouter.get(
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code;
         response.status(code === "EACCES" ? 403 : 404).json({
-          detail: code === "EACCES"
-            ? "The folder exists but is not readable by the backend process."
-            : "The folder path does not exist on the Mac Mini.",
+          detail:
+            code === "EACCES"
+              ? "The folder exists but is not readable by the backend process."
+              : "The folder path does not exist on the Mac Mini.",
           exists: code === "EACCES",
           readable: false,
           path: resolved,
@@ -1098,7 +1096,8 @@ adminUiCompatRouter.get(
       }
       if (!stat.isDirectory()) {
         response.status(422).json({
-          detail: "The supplied path exists but is a file. Enter a folder path.",
+          detail:
+            "The supplied path exists but is a file. Enter a folder path.",
           exists: true,
           readable: true,
           isDirectory: false,
@@ -1112,7 +1111,9 @@ adminUiCompatRouter.get(
         containsTerraformFile(resolved),
       ]);
       const directTerraformFiles = browseEntries
-        .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".tf"))
+        .filter(
+          (entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".tf"),
+        )
         .map((entry) => entry.name)
         .sort();
       response.json({
@@ -1231,8 +1232,7 @@ adminUiCompatRouter.get(
 
       const containsTerraformConfiguration = terraformFiles.length > 0;
 
-      const selectable =
-        containsTerraformConfiguration && uniqueDetectedVmNames.length > 0;
+      const selectable = containsTerraformConfiguration;
 
       response.json({
         currentPath: resolved,

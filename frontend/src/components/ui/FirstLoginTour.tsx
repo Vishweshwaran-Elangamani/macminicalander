@@ -1,3 +1,4 @@
+/* eslint-disable react-refresh/only-export-components */
 import { useEffect, useLayoutEffect, useState } from "react";
 
 export type TourStep = {
@@ -31,13 +32,29 @@ function markSeen(userId: string) {
   }
 }
 
-export function FirstLoginTour({ userId, steps, open, onClose, onStep }: Props) {
+export function FirstLoginTour({
+  userId,
+  steps,
+  open,
+  onClose,
+  onStep,
+}: Props) {
   const [i, setI] = useState(0);
   const [rect, setRect] = useState<DOMRect | null>(null);
   const step = steps[i];
 
   useEffect(() => {
-    if (open) setI(0);
+    if (!open) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      setI(0);
+    }, 0);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, [open]);
 
   useEffect(() => {
@@ -76,11 +93,19 @@ export function FirstLoginTour({ userId, steps, open, onClose, onStep }: Props) 
   }
 
   const cardStyle: React.CSSProperties = rect
-    ? { left: Math.min(rect.right + 18, window.innerWidth - 352), top: Math.max(16, rect.top - 12) }
+    ? {
+        left: Math.min(rect.right + 18, window.innerWidth - 352),
+        top: Math.max(16, rect.top - 12),
+      }
     : { left: "50%", top: "50%", transform: "translate(-50%,-50%)" };
 
   return (
-    <div className="fixed inset-0 z-[70]" role="dialog" aria-modal="true" aria-label="Quick tour">
+    <div
+      className="fixed inset-0 z-[70]"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Quick tour"
+    >
       <div className="absolute inset-0" onClick={finish} />
       {rect && (
         <div
@@ -108,7 +133,10 @@ export function FirstLoginTour({ userId, steps, open, onClose, onStep }: Props) 
         <h2 className="text-lg font-bold text-brand-navy">{step.title}</h2>
         <p className="mt-2 text-sm leading-6 text-slate-600">{step.text}</p>
         <div className="mt-4 flex items-center justify-between border-t border-slate-200 pt-4">
-          <button onClick={finish} className="text-sm font-medium text-slate-500 hover:text-slate-800">
+          <button
+            onClick={finish}
+            className="text-sm font-medium text-slate-500 hover:text-slate-800"
+          >
             Skip tour
           </button>
           <div className="flex items-center gap-2">

@@ -33,8 +33,6 @@ type Booking = {
   reason: string;
   status: string;
 
-
-  
   createdAt: string;
   updatedAt: string;
 };
@@ -61,8 +59,6 @@ async function json(response: Response) {
   return body;
 }
 type BookingState = "upcoming" | "completed" | "cancelled";
-type BookingFilter = "all" | BookingState;
-
 function bookingState(b: Booking): BookingState {
   if (["CANCELLED", "REJECTED"].includes(b.status)) return "cancelled";
   return b.endDate < key(new Date()) ? "completed" : "upcoming";
@@ -78,7 +74,8 @@ function daysFromToday(date: string) {
 
 function whenLabel(b: Booking) {
   const state = bookingState(b);
-  if (state === "cancelled") return b.status === "REJECTED" ? "Rejected" : "Cancelled";
+  if (state === "cancelled")
+    return b.status === "REJECTED" ? "Rejected" : "Cancelled";
   if (state === "completed") return "Completed";
   const start = daysFromToday(b.startDate);
   if (start > 1) return `Starts in ${start} days`;
@@ -127,12 +124,10 @@ export function UserWorkspacePage({
   const [message, setMessage] = useState("");
   const [messageOk, setMessageOk] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [, setLoading] = useState(true);
   const [cancelTarget, setCancelTarget] = useState<Booking | null>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [cancelError, setCancelError] = useState("");
-  const [filter, setFilter] = useState<BookingFilter>("all");
-  const [search, setSearch] = useState("");
   const load = useCallback(async () => {
     try {
       const [o, b, d] = await Promise.all([
@@ -418,13 +413,16 @@ export function UserWorkspacePage({
             <article
               key={b.bookingId}
               className="rounded-xl border border-l-4 bg-white p-5"
-              style={{ borderLeftColor: streamColour(b.stream?.name ?? "").dot }}
+              style={{
+                borderLeftColor: streamColour(b.stream?.name ?? "").dot,
+              }}
             >
               <div className="flex flex-wrap justify-between gap-3">
                 <div>
                   <b>{b.stream.name}</b>
                   <p className="text-sm text-slate-600">
-                    {b.practice.name} Ã‚Â· {b.vms.map((v) => v.vmName).join(", ")}
+                    {b.practice.name} Ã‚Â·{" "}
+                    {b.vms.map((v) => v.vmName).join(", ")}
                   </p>
                   <p className="mt-1 text-sm">
                     {b.startDate} to {b.endDate} Ã‚Â·{" "}
@@ -432,14 +430,18 @@ export function UserWorkspacePage({
                   </p>
                 </div>
                 <div className="text-right">
-                  <span className={`rounded-full px-3 py-1 text-xs font-bold ${STATE_STYLE[bookingState(b)]}`}>
+                  <span
+                    className={`rounded-full px-3 py-1 text-xs font-bold ${STATE_STYLE[bookingState(b)]}`}
+                  >
                     {["CANCELLED", "REJECTED"].includes(b.status)
                       ? b.status
                       : historical(b)
                         ? "COMPLETED"
                         : b.status}
                   </span>
-                  <p className="mt-2 text-xs font-semibold text-slate-500">{whenLabel(b)}</p>
+                  <p className="mt-2 text-xs font-semibold text-slate-500">
+                    {whenLabel(b)}
+                  </p>
                 </div>
               </div>
               {!historical(b) &&
@@ -540,7 +542,9 @@ export function UserWorkspacePage({
                   className="mt-1 h-11 w-full rounded border px-3"
                 >
                   <option value="">
-                    {options.purposes.length === 0 ? "No purposes available" : "Select Purpose"}
+                    {options.purposes.length === 0
+                      ? "No purposes available"
+                      : "Select Purpose"}
                   </option>
                   {options.purposes.map((p) => (
                     <option key={p.purposeId}>{p.name}</option>
@@ -548,8 +552,8 @@ export function UserWorkspacePage({
                 </select>
                 {options.purposes.length === 0 && (
                   <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                    No purposes are available for you yet. Ask an Admin to add an active USER purpose in
-                    Calendar Configuration.
+                    No purposes are available for you yet. Ask an Admin to add
+                    an active USER purpose in Calendar Configuration.
                   </p>
                 )}
               </label>
@@ -618,8 +622,10 @@ export function UserWorkspacePage({
               />
             </label>
             {message && (
-              <div role="alert"
-                className="mt-3 rounded bg-red-50 p-3 text-red-800">
+              <div
+                role="alert"
+                className="mt-3 rounded bg-red-50 p-3 text-red-800"
+              >
                 {message}
               </div>
             )}
@@ -664,7 +670,10 @@ export function UserWorkspacePage({
               />
             </label>
             {cancelError && (
-              <div role="alert" className="mt-3 rounded bg-red-50 p-3 text-sm text-red-800">
+              <div
+                role="alert"
+                className="mt-3 rounded bg-red-50 p-3 text-sm text-red-800"
+              >
                 {cancelError}
               </div>
             )}

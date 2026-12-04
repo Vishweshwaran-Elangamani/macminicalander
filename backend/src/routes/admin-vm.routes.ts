@@ -44,8 +44,12 @@ const vmInput = z.object({
   display_name: nameText.optional(),
   expectedVmName: nameText.optional(),
   expected_vm_name: nameText.optional(),
+  exactVmName: nameText.optional(),
+  exact_vm_name: nameText.optional(),
   terraformFolder: z.string().trim().min(1).max(1000).optional(),
   terraform_folder: z.string().trim().min(1).max(1000).optional(),
+  configurationFolder: z.string().trim().min(1).max(1000).optional(),
+  configuration_folder: z.string().trim().min(1).max(1000).optional(),
   terraformStatePath: z.string().trim().max(1000).nullable().optional(),
   terraform_state_path: z.string().trim().max(1000).nullable().optional(),
   enabled: z.boolean().optional(),
@@ -278,9 +282,45 @@ adminVmRouter.post("/approved-vms", async (request, response, next) => {
     });
   } catch (error: any) {
     if (error?.code === 11000) {
-      response
-        .status(409)
-        .json({ detail: "Approved VM already exists for this Stream." });
+      const body = vmInput.safeParse(request.body);
+      if (body.success) {
+        const streamId =
+          body.data.streamId ?? body.data.fabricId ?? body.data.fabric_id ?? "";
+        const terraformFolder =
+          body.data.terraformFolder ??
+          body.data.terraform_folder ??
+          body.data.configurationFolder ??
+          body.data.configuration_folder ??
+          "";
+        const folderName =
+          terraformFolder.split("/").filter(Boolean).at(-1) ?? "";
+        const expectedVmName =
+          body.data.expectedVmName ??
+          body.data.expected_vm_name ??
+          body.data.exactVmName ??
+          body.data.exact_vm_name ??
+          folderName;
+        const existing = await TemplateModel.findOne({
+          streamId,
+          expectedVmName,
+        });
+        if (existing) {
+          const dto = vmDto(existing);
+          response.status(200).json({
+            message:
+              "Configuration folder was already registered; the existing record was loaded.",
+            approvedVm: dto,
+            approved_vm: dto,
+            template: dto,
+            alreadyExisted: true,
+          });
+          return;
+        }
+      }
+      response.status(409).json({
+        detail:
+          "This configuration folder is already registered for the selected Fabric.",
+      });
       return;
     }
     next(error);

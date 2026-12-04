@@ -99,7 +99,13 @@ type InspectResponse = {
   detail?: string;
 };
 
-function FolderTree({ node, depth = 0 }: { node: FolderTreeNode; depth?: number }) {
+function FolderTree({
+  node,
+  depth = 0,
+}: {
+  node: FolderTreeNode;
+  depth?: number;
+}) {
   return (
     <div>
       <div
@@ -109,7 +115,9 @@ function FolderTree({ node, depth = 0 }: { node: FolderTreeNode; depth?: number 
         style={{ paddingLeft: `${depth * 18 + 8}px` }}
         title={node.path}
       >
-        <span aria-hidden="true">{node.type === "directory" ? "📁" : "📄"}</span>
+        <span aria-hidden="true">
+          {node.type === "directory" ? "📁" : "📄"}
+        </span>
         <span className="min-w-0 flex-1 truncate font-mono">{node.name}</span>
         {!node.readable && <span className="font-bold">Not readable</span>}
       </div>
@@ -214,11 +222,17 @@ export function ApprovedVmsPage() {
 
   const [folderValidated, setFolderValidated] = useState(false);
 
+  const [folderSelectionMode, setFolderSelectionMode] = useState<
+    "manual" | "browse" | null
+  >(null);
+
   const [manualFolderPath, setManualFolderPath] = useState(
-    "",
+    "/Users/Superadmin/Documents/CICD Structured/terraform infracreation/macmini_tf_latest 3",
   );
 
-  const [pathInspection, setPathInspection] = useState<InspectResponse | null>(null);
+  const [pathInspection, setPathInspection] = useState<InspectResponse | null>(
+    null,
+  );
 
   const [inspectingPath, setInspectingPath] = useState(false);
 
@@ -281,7 +295,55 @@ export function ApprovedVmsPage() {
 
       setFabrics(fabricData.fabrics || []);
 
-      setApprovedVms(vmData.approvedVms || []);
+      const practiceLookup = new Map(
+        (practiceData.practices || []).map((practice) => [
+          practice.practice_id,
+          practice.name,
+        ]),
+      );
+      const fabricLookup = new Map(
+        (fabricData.fabrics || []).map((fabric) => [
+          fabric.fabric_id,
+          fabric.name,
+        ]),
+      );
+      const normalizedApprovedVms = (vmData.approvedVms || []).map(
+        (vm: Record<string, unknown>) => ({
+          template_id: vm.template_id ?? vm.templateId ?? vm.approvedVmId ?? "",
+          practice_id: vm.practice_id ?? vm.practiceId ?? "",
+          fabric_id: vm.fabric_id ?? vm.fabricId ?? vm.streamId ?? "",
+          display_name:
+            vm.display_name ??
+            vm.displayName ??
+            vm.terraform_folder?.split("/").filter(Boolean).at(-1) ??
+            vm.terraformFolder?.split("/").filter(Boolean).at(-1) ??
+            "Configuration folder",
+          vm_system_name:
+            vm.vm_system_name ?? vm.expected_vm_name ?? vm.expectedVmName ?? "",
+          configuration_folder:
+            vm.configuration_folder ??
+            vm.terraform_folder ??
+            vm.terraformFolder ??
+            "",
+          state_file:
+            vm.state_file ??
+            vm.terraform_state_path ??
+            vm.terraformStatePath ??
+            null,
+          enabled: vm.enabled === true || vm.enabled === 1 ? 1 : 0,
+          practice_name:
+            vm.practice_name ??
+            practiceLookup.get(vm.practice_id ?? vm.practiceId ?? "") ??
+            "Unknown practice",
+          fabric_name:
+            vm.fabric_name ??
+            fabricLookup.get(
+              vm.fabric_id ?? vm.fabricId ?? vm.streamId ?? "",
+            ) ??
+            "Unknown fabric",
+        }),
+      );
+      setApprovedVms(normalizedApprovedVms);
     } catch (requestError) {
       setError(
         requestError instanceof Error
@@ -321,6 +383,10 @@ export function ApprovedVmsPage() {
     setStateFile("");
     setTerraformFiles([]);
     setFolderValidated(false);
+    setFolderSelectionMode(null);
+    setManualFolderPath(
+      "/Users/Superadmin/Documents/CICD Structured/terraform infracreation/macmini_tf_latest 3",
+    );
     setPathInspection(null);
   }
 
@@ -342,9 +408,12 @@ export function ApprovedVmsPage() {
     setPathInspection(null);
     try {
       const query = new URLSearchParams({ path: enteredPath });
-      const response = await fetch(`/api/admin/macmini-folders/inspect?${query}`, {
-        credentials: "include",
-      });
+      const response = await fetch(
+        `/api/admin/macmini-folders/inspect?${query}`,
+        {
+          credentials: "include",
+        },
+      );
       const data = await readResponse<InspectResponse>(response);
       setPathInspection(data);
       if (!response.ok) {
@@ -357,13 +426,28 @@ export function ApprovedVmsPage() {
       }
       if (!data.containsTerraformConfiguration) {
         setFolderValidated(false);
-        throw new Error("Folder exists, but no Terraform .tf file was found in the inspected tree.");
+        throw new Error(
+          "Folder exists, but no Terraform .tf file was found in the inspected tree.",
+        );
       }
-      // Reuse the authoritative direct-folder validation and VM-name detection.
-      await selectFolder(data.path);
-      setSuccess("Path exists, is readable, and contains Terraform configuration.");
+      setFolderSelectionMode("manual");
+      setSelectedFolder(data.path);
+      setManualFolderPath(data.path);
+      setTerraformFiles(data.directTerraformFiles || []);
+      setStateFile("");
+      setDetectedVmNames([]);
+      setExactVmName("");
+      setFolderValidated(true);
+
+      setSuccess(
+        "Configuration folder validated. The complete folder structure was found and the folder can now be registered.",
+      );
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : "Unable to inspect path.");
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Unable to inspect path.",
+      );
     } finally {
       setInspectingPath(false);
     }
@@ -437,6 +521,7 @@ export function ApprovedVmsPage() {
   }
 
   function applySelectedFolder(folderData: BrowseResponse) {
+    setFolderSelectionMode("browse");
     setSelectedFolder(folderData.currentPath);
     setManualFolderPath(folderData.currentPath);
 
@@ -492,7 +577,7 @@ export function ApprovedVmsPage() {
 
         throw new Error(
           data.containsTerraformConfiguration
-            ? "Terraform files were found, but an exact VM name could not be detected. Use a literal VM name in the Terraform resource."
+            ? "Terraform files were found, but an exact VM name could not be detected. Use Configuration Folder Path instead, or choose another folder."
             : "Select a folder containing a Terraform .tf file and a detectable VM name.",
         );
       }
@@ -525,6 +610,7 @@ export function ApprovedVmsPage() {
     }
 
     const detectedNames = browserData.detectedVmNames || [];
+    setFolderSelectionMode("browse");
 
     setSelectedFolder(browserData.currentPath);
 
@@ -558,14 +644,41 @@ export function ApprovedVmsPage() {
     }
   }
 
+  function selectRegistrationMethod(method: "manual" | "browse") {
+    setFolderSelectionMode(method);
+    setPracticeId("");
+    setFabricId("");
+    setExactVmName("");
+    setDetectedVmNames([]);
+    setSelectedFolder("");
+    setStateFile("");
+    setTerraformFiles([]);
+    setFolderValidated(false);
+    setPathInspection(null);
+    setBrowserData(null);
+    setBrowserOpen(false);
+    setError("");
+    setSuccess("");
+  }
+
   async function registerVm(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (!folderValidated) {
-      setError("Select and validate a Mac Mini Terraform folder.");
-
+    if (!folderSelectionMode) {
+      setError("Choose a registration method.");
       return;
     }
+
+    if (!folderValidated || !selectedFolder.trim()) {
+      setError("Select and validate a Mac Mini Terraform folder.");
+      return;
+    }
+
+    const configurationFolder = selectedFolder.trim();
+    const configurationFolderName =
+      configurationFolder.split("/").filter(Boolean).at(-1)?.trim() ||
+      "terraform-folder";
+    const registrationVmName = configurationFolderName;
 
     setSubmitting(true);
     setError("");
@@ -581,8 +694,9 @@ export function ApprovedVmsPage() {
         body: JSON.stringify({
           practice_id: practiceId,
           fabric_id: fabricId,
-          exact_vm_name: exactVmName.trim(),
-          configuration_folder: selectedFolder,
+          display_name: configurationFolderName,
+          expected_vm_name: registrationVmName,
+          terraform_folder: configurationFolder,
         }),
       });
 
@@ -593,7 +707,6 @@ export function ApprovedVmsPage() {
       }
 
       setSuccess(data.message || "Approved VM registered successfully.");
-
       closeRegistration();
       await loadData();
     } catch (requestError) {
@@ -836,7 +949,7 @@ export function ApprovedVmsPage() {
                           </p>
 
                           <p className="mt-2 font-mono text-xs text-blue-700">
-                            VM: {vm.vm_system_name}
+                            Configuration folder
                           </p>
 
                           <p className="mt-2 break-all font-mono text-xs text-slate-500">
@@ -928,189 +1041,277 @@ export function ApprovedVmsPage() {
                   </div>
 
                   <form onSubmit={registerVm} className="space-y-5 p-6">
-                    <label className="block">
-                      <span className="text-sm font-bold text-slate-700">
-                        Practice
-                      </span>
+                    <section className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                      <h3 className="font-bold text-slate-950">
+                        Choose Registration Method
+                      </h3>
+                      <p className="mt-1 text-sm leading-6 text-slate-600">
+                        Select one method to continue.
+                      </p>
+                      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                        <button
+                          type="button"
+                          onClick={() => selectRegistrationMethod("manual")}
+                          className={[
+                            "rounded-xl border p-4 text-left transition",
+                            folderSelectionMode === "manual"
+                              ? "border-blue-700 bg-blue-50 ring-2 ring-blue-200"
+                              : "border-slate-300 bg-white hover:border-blue-400",
+                          ].join(" ")}
+                        >
+                          <strong className="block text-slate-950">
+                            Configuration Folder Path
+                          </strong>
+                          <span className="mt-2 block text-sm leading-5 text-slate-600">
+                            Enter a known Terraform folder path and verify its
+                            structure.
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => selectRegistrationMethod("browse")}
+                          className={[
+                            "rounded-xl border p-4 text-left transition",
+                            folderSelectionMode === "browse"
+                              ? "border-blue-700 bg-blue-50 ring-2 ring-blue-200"
+                              : "border-slate-300 bg-white hover:border-blue-400",
+                          ].join(" ")}
+                        >
+                          <strong className="block text-slate-950">
+                            Browse Mac Mini
+                          </strong>
+                          <span className="mt-2 block text-sm leading-5 text-slate-600">
+                            Browse folders containing Terraform files and select
+                            the configuration folder.
+                          </span>
+                        </button>
+                      </div>
+                    </section>
 
-                      <select
-                        required
-                        value={practiceId}
-                        onChange={(event) => {
-                          setPracticeId(event.target.value);
-                          setFabricId("");
-                        }}
-                        className="mt-2 h-11 w-full rounded-lg border border-slate-300 px-4"
-                      >
-                        <option value="">Select Practice</option>
-
-                        {practices.map((practice) => (
-                          <option
-                            key={practice.practice_id}
-                            value={practice.practice_id}
-                          >
-                            {practice.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <label className="block">
-                      <span className="text-sm font-bold text-slate-700">
-                        Fabric
-                      </span>
-
-                      <select
-                        required
-                        value={fabricId}
-                        disabled={!practiceId}
-                        onChange={(event) => setFabricId(event.target.value)}
-                        className="mt-2 h-11 w-full rounded-lg border border-slate-300 px-4 disabled:bg-slate-100"
-                      >
-                        <option value="">Select Stream</option>
-
-                        {availableFabrics.map((fabric) => (
-                          <option
-                            key={fabric.fabric_id}
-                            value={fabric.fabric_id}
-                          >
-                            {fabric.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    {folderValidated && (
-                      <label className="block">
-                        <span className="text-sm font-bold text-slate-700">
-                          Detected VM Name
-                        </span>
-
-                        {detectedVmNames.length === 1 ? (
-                          <input
-                            readOnly
-                            value={exactVmName}
-                            className="mt-2 h-11 w-full rounded-lg border border-emerald-300 bg-emerald-50 px-4 font-mono text-emerald-900"
-                          />
-                        ) : (
+                    {folderSelectionMode && (
+                      <>
+                        <label className="block">
+                          <span className="text-sm font-bold text-slate-700">
+                            Practice
+                          </span>
                           <select
                             required
-                            value={exactVmName}
-                            onChange={(event) =>
-                              setExactVmName(event.target.value)
-                            }
-                            className="mt-2 h-11 w-full rounded-lg border border-slate-300 px-4 font-mono"
+                            value={practiceId}
+                            onChange={(event) => {
+                              setPracticeId(event.target.value);
+                              setFabricId("");
+                            }}
+                            className="mt-2 h-11 w-full rounded-lg border border-slate-300 px-4"
                           >
-                            <option value="">Select detected VM</option>
-
-                            {detectedVmNames.map((vm) => (
+                            <option value="">Select Practice</option>
+                            {practices.map((practice) => (
                               <option
-                                key={[
-                                  vm.sourceFile,
-                                  vm.resourceName,
-                                  vm.name,
-                                ].join(":")}
-                                value={vm.name}
+                                key={practice.practice_id}
+                                value={practice.practice_id}
                               >
-                                {vm.name}
+                                {practice.name}
                               </option>
                             ))}
                           </select>
+                        </label>
+
+                        <label className="block">
+                          <span className="text-sm font-bold text-slate-700">
+                            Fabric
+                          </span>
+                          <select
+                            required
+                            value={fabricId}
+                            disabled={!practiceId}
+                            onChange={(event) =>
+                              setFabricId(event.target.value)
+                            }
+                            className="mt-2 h-11 w-full rounded-lg border border-slate-300 px-4 disabled:bg-slate-100"
+                          >
+                            <option value="">Select Stream</option>
+                            {availableFabrics.map((fabric) => (
+                              <option
+                                key={fabric.fabric_id}
+                                value={fabric.fabric_id}
+                              >
+                                {fabric.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+
+                        <div>
+                          <p className="text-sm font-bold text-slate-700">
+                            VM Configuration Folder
+                          </p>
+                          <div className="mt-2 space-y-2">
+                            <input
+                              value={
+                                folderSelectionMode === "manual"
+                                  ? manualFolderPath
+                                  : selectedFolder
+                              }
+                              readOnly={folderSelectionMode === "browse"}
+                              onChange={(event) => {
+                                if (folderSelectionMode !== "manual") return;
+                                setManualFolderPath(event.target.value);
+                                setSelectedFolder("");
+                                setDetectedVmNames([]);
+                                setExactVmName("");
+                                setTerraformFiles([]);
+                                setStateFile("");
+                                setFolderValidated(false);
+                                setPathInspection(null);
+                              }}
+                              placeholder={
+                                folderSelectionMode === "manual"
+                                  ? "/Users/Superadmin/Documents/..."
+                                  : "No Mac Mini folder selected"
+                              }
+                              spellCheck={false}
+                              className="h-11 w-full rounded-lg border border-slate-300 px-4 font-mono text-sm read-only:bg-slate-50"
+                            />
+                            <div className="flex flex-wrap gap-2">
+                              {folderSelectionMode === "manual" ? (
+                                <button
+                                  type="button"
+                                  onClick={() => void inspectManualPath()}
+                                  disabled={
+                                    inspectingPath || !manualFolderPath.trim()
+                                  }
+                                  className="flex h-11 items-center gap-2 rounded-lg bg-blue-700 px-4 font-bold text-white disabled:opacity-50"
+                                >
+                                  {inspectingPath
+                                    ? "Checking path..."
+                                    : "Check Path & Show Structure"}
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={openFolderBrowser}
+                                  disabled={browserLoading}
+                                  className="flex h-11 items-center gap-2 rounded-lg bg-slate-900 px-4 font-bold text-white disabled:opacity-50"
+                                >
+                                  <FolderOpen className="h-5 w-5" />
+                                  Browse Mac Mini
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {folderSelectionMode === "manual" &&
+                            pathInspection && (
+                              <div
+                                className={`mt-3 rounded-lg border p-4 ${
+                                  pathInspection.exists &&
+                                  pathInspection.readable
+                                    ? "border-emerald-200 bg-emerald-50"
+                                    : "border-red-200 bg-red-50"
+                                }`}
+                              >
+                                <div className="grid gap-2 text-sm sm:grid-cols-3">
+                                  <p>
+                                    <b>Exists:</b>{" "}
+                                    {pathInspection.exists ? "Yes" : "No"}
+                                  </p>
+                                  <p>
+                                    <b>Readable:</b>{" "}
+                                    {pathInspection.readable ? "Yes" : "No"}
+                                  </p>
+                                  <p>
+                                    <b>Terraform:</b>{" "}
+                                    {pathInspection.containsTerraformConfiguration
+                                      ? "Found"
+                                      : "Not found"}
+                                  </p>
+                                </div>
+                                {pathInspection.tree && (
+                                  <div className="mt-3 max-h-64 overflow-auto rounded border bg-white p-2">
+                                    <p className="mb-2 text-xs font-bold uppercase text-slate-500">
+                                      Folder structure
+                                    </p>
+                                    <FolderTree node={pathInspection.tree} />
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                        </div>
+
+                        {folderValidated &&
+                          folderSelectionMode === "browse" &&
+                          detectedVmNames.length < 0 && (
+                            <label className="block">
+                              <span className="text-sm font-bold text-slate-700">
+                                Detected VM Name
+                              </span>
+                              {detectedVmNames.length === 1 ? (
+                                <input
+                                  readOnly
+                                  value={exactVmName}
+                                  className="mt-2 h-11 w-full rounded-lg border border-emerald-300 bg-emerald-50 px-4 font-mono text-emerald-900"
+                                />
+                              ) : (
+                                <select
+                                  required
+                                  value={exactVmName}
+                                  onChange={(event) =>
+                                    setExactVmName(event.target.value)
+                                  }
+                                  className="mt-2 h-11 w-full rounded-lg border border-slate-300 px-4 font-mono"
+                                >
+                                  <option value="">Select detected VM</option>
+                                  {detectedVmNames.map((vm) => (
+                                    <option
+                                      key={[
+                                        vm.sourceFile,
+                                        vm.resourceName,
+                                        vm.name,
+                                      ].join(":")}
+                                      value={vm.name}
+                                    >
+                                      {vm.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
+                              <p className="mt-2 text-xs leading-5 text-slate-500">
+                                Detected from the folder selected through Browse
+                                Mac Mini.
+                              </p>
+                            </label>
+                          )}
+
+                        {folderValidated && (
+                          <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
+                            <p className="font-bold">
+                              {folderSelectionMode === "manual"
+                                ? "Path validated"
+                                : "Folder validated"}
+                            </p>
+                            <p className="mt-2 break-all">{selectedFolder}</p>
+                            <p className="mt-2">
+                              Terraform files: {terraformFiles.join(", ")}
+                            </p>
+                            <p className="mt-2 break-all">
+                              State file: {stateFile || "Not created yet"}
+                            </p>
+                          </div>
                         )}
 
-                        <p className="mt-2 text-xs leading-5 text-slate-500">
-                          Detected from the selected Terraform folder. The VM
-                          name is not entered manually.
-                        </p>
-                      </label>
+                        <button
+                          disabled={
+                            submitting ||
+                            !practiceId ||
+                            !fabricId ||
+                            !folderValidated ||
+                            !selectedFolder.trim()
+                          }
+                          className="h-11 w-full rounded-lg bg-blue-700 font-bold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {submitting ? "Registering VM..." : "Register VM"}
+                        </button>
+                      </>
                     )}
-
-                    <div>
-                      <p className="text-sm font-bold text-slate-700">
-                        VM Configuration Folder
-                      </p>
-
-                      <div className="mt-2 space-y-2">
-                        <input
-                          value={manualFolderPath}
-                          onChange={(event) => {
-                            setManualFolderPath(event.target.value);
-                            setFolderValidated(false);
-                            setPathInspection(null);
-                          }}
-                          placeholder="/Users/Superadmin/Documents/..."
-                          spellCheck={false}
-                          className="h-11 w-full rounded-lg border border-slate-300 px-4 font-mono text-sm"
-                        />
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            onClick={() => void inspectManualPath()}
-                            disabled={inspectingPath || !manualFolderPath.trim()}
-                            className="flex h-11 items-center gap-2 rounded-lg bg-blue-700 px-4 font-bold text-white disabled:opacity-50"
-                          >
-                            {inspectingPath ? "Checking path..." : "Check Path & Show Structure"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={openFolderBrowser}
-                            disabled={browserLoading}
-                            className="flex h-11 items-center gap-2 rounded-lg bg-slate-900 px-4 font-bold text-white"
-                          >
-                            <FolderOpen className="h-5 w-5" />
-                            Browse Mac Mini
-                          </button>
-                        </div>
-                      </div>
-
-                      {pathInspection && (
-                        <div className={`mt-3 rounded-lg border p-4 ${
-                          pathInspection.exists && pathInspection.readable
-                            ? "border-emerald-200 bg-emerald-50"
-                            : "border-red-200 bg-red-50"
-                        }`}>
-                          <div className="grid gap-2 text-sm sm:grid-cols-3">
-                            <p><b>Exists:</b> {pathInspection.exists ? "Yes" : "No"}</p>
-                            <p><b>Readable:</b> {pathInspection.readable ? "Yes" : "No"}</p>
-                            <p><b>Terraform:</b> {pathInspection.containsTerraformConfiguration ? "Found" : "Not found"}</p>
-                          </div>
-                          {pathInspection.tree && (
-                            <div className="mt-3 max-h-64 overflow-auto rounded border bg-white p-2">
-                              <p className="mb-2 text-xs font-bold uppercase text-slate-500">Folder structure</p>
-                              <FolderTree node={pathInspection.tree} />
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    {folderValidated && (
-                      <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
-                        <p className="font-bold">Folder validated</p>
-
-                        <p className="mt-2 break-all">{selectedFolder}</p>
-
-                        <p className="mt-2">
-                          Terraform files: {terraformFiles.join(", ")}
-                        </p>
-
-                        <p className="mt-2 break-all">
-                          State file: {stateFile || "Not created yet"}
-                        </p>
-                      </div>
-                    )}
-
-                    <button
-                      disabled={
-                        submitting ||
-                        !practiceId ||
-                        !fabricId ||
-                        !exactVmName.trim() ||
-                        !folderValidated
-                      }
-                      className="h-11 w-full rounded-lg bg-blue-700 font-bold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {submitting ? "Registering VM..." : "Register VM"}
-                    </button>
                   </form>
                 </section>
               </div>

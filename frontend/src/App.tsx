@@ -85,7 +85,6 @@ function restoredPage<Page extends string>(
     : fallback;
 }
 
-
 function remember(key: string, value: string) {
   try {
     window.localStorage.setItem(key, value);
@@ -200,7 +199,11 @@ function App() {
   const [error, setError] = useState("");
 
   const [activePage, setActivePage] = useState<SuperadminPage>(() =>
-    restoredPage("fabric-control:superadmin-page", SUPERADMIN_PAGES, "dashboard"),
+    restoredPage(
+      "fabric-control:superadmin-page",
+      SUPERADMIN_PAGES,
+      "dashboard",
+    ),
   );
 
   const [activeAdminPage, setActiveAdminPage] = useState<AdminPage>(() =>
@@ -272,8 +275,14 @@ function App() {
   }
 
   useEffect(() => {
-    void refreshApplication();
-    // run once on first load
+    const timer = window.setTimeout(() => {
+      void refreshApplication();
+    }, 0);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+    // Run once on first load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -428,69 +437,69 @@ function App() {
 
     return (
       <>
-      <AdminShell
-        user={user}
-        activePage={activeAdminPage}
-        title={details.title}
-        description={details.description}
-        onNavigate={setActiveAdminPage}
-        onLogout={logout}
-      >
-        {activeAdminPage === "dashboard" ? (
-          <AdminDashboardPage onNavigate={setActiveAdminPage} />
-        ) : activeAdminPage === "users" ? (
-          <AdminUsersPage />
-        ) : activeAdminPage === "templates" ? (
-          <ApprovedVmsPage />
-        ) : activeAdminPage === "fabrics" ? (
-          <AdminStreamsPage />
-        ) : activeAdminPage === "calendar" ? (
-          <AdminCalendarPage />
-        ) : activeAdminPage === "bookings" ? (
-          <AdminCalendarPage />
-        ) : activeAdminPage === "calendar-configuration" ? (
-          <CalendarConfigurationPage />
-        ) : activeAdminPage === "conflicts" ? (
-          <ConflictRequestsPage user={user} admin />
-        ) : activeAdminPage === "logs" ? (
-          <AdminReadOnlyPage kind="logs" />
-        ) : activeAdminPage === "vm-inventory" ? (
-          <AdminReadOnlyPage kind="inventory" />
-        ) : isAdminResourcePage(activeAdminPage) ? (
-          <AdminManagementWorkspace page={activeAdminPage} />
-        ) : activeAdminPage === "profile" ? (
-          <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-            <h2 className="text-xl font-bold text-slate-950">
-              {user.fullName}
-            </h2>
+        <AdminShell
+          user={user}
+          activePage={activeAdminPage}
+          title={details.title}
+          description={details.description}
+          onNavigate={setActiveAdminPage}
+          onLogout={logout}
+        >
+          {activeAdminPage === "dashboard" ? (
+            <AdminDashboardPage onNavigate={setActiveAdminPage} />
+          ) : activeAdminPage === "users" ? (
+            <AdminUsersPage />
+          ) : activeAdminPage === "templates" ? (
+            <ApprovedVmsPage />
+          ) : activeAdminPage === "fabrics" ? (
+            <AdminStreamsPage />
+          ) : activeAdminPage === "calendar" ? (
+            <AdminCalendarPage />
+          ) : activeAdminPage === "bookings" ? (
+            <AdminCalendarPage />
+          ) : activeAdminPage === "calendar-configuration" ? (
+            <CalendarConfigurationPage />
+          ) : activeAdminPage === "conflicts" ? (
+            <ConflictRequestsPage user={user} admin />
+          ) : activeAdminPage === "logs" ? (
+            <AdminReadOnlyPage kind="logs" />
+          ) : activeAdminPage === "vm-inventory" ? (
+            <AdminReadOnlyPage kind="inventory" />
+          ) : isAdminResourcePage(activeAdminPage) ? (
+            <AdminManagementWorkspace page={activeAdminPage} />
+          ) : activeAdminPage === "profile" ? (
+            <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+              <h2 className="text-xl font-bold text-slate-950">
+                {user.fullName}
+              </h2>
 
-            <p className="mt-2 text-slate-600">{user.email}</p>
+              <p className="mt-2 text-slate-600">{user.email}</p>
 
-            <p className="mt-2 text-sm font-bold text-blue-700">
-              Practice: {user.practice}
-            </p>
+              <p className="mt-2 text-sm font-bold text-blue-700">
+                Practice: {user.practice}
+              </p>
 
-            <button
-              type="button"
-              onClick={() => setChangingPassword(true)}
-              className="mt-6 rounded-lg bg-blue-700 px-5 py-3 font-bold text-white"
-            >
-              Change Password
-            </button>
-          </section>
-        ) : (
-          <section className="rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-            <h2 className="text-xl font-bold text-slate-950">
-              {details.title}
-            </h2>
+              <button
+                type="button"
+                onClick={() => setChangingPassword(true)}
+                className="mt-6 rounded-lg bg-blue-700 px-5 py-3 font-bold text-white"
+              >
+                Change Password
+              </button>
+            </section>
+          ) : (
+            <section className="rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+              <h2 className="text-xl font-bold text-slate-950">
+                {details.title}
+              </h2>
 
-            <p className="mt-3 text-slate-600">
-              The module foundation is ready for its management workflow.
-            </p>
-          </section>
-        )}
-      </AdminShell>
-      {passwordDialog}
+              <p className="mt-3 text-slate-600">
+                The module foundation is ready for its management workflow.
+              </p>
+            </section>
+          )}
+        </AdminShell>
+        {passwordDialog}
       </>
     );
   }
@@ -498,26 +507,26 @@ function App() {
   if (user.role === "USER") {
     return (
       <>
-      <UserShell
-        user={user}
-        activePage={activeUserPage}
-        onNavigate={setActiveUserPage}
-        onLogout={logout}
-      >
-        {activeUserPage === "conflicts" ? (
-          <ConflictRequestsPage user={user} />
-        ) : activeUserPage === "team" ? (
-          <TeamHierarchyPage />
-        ) : (
-          <UserWorkspacePage
-            user={user}
-            page={activeUserPage}
-            onNavigate={setActiveUserPage}
-            onChangePassword={() => setChangingPassword(true)}
-          />
-        )}
-      </UserShell>
-      {passwordDialog}
+        <UserShell
+          user={user}
+          activePage={activeUserPage}
+          onNavigate={setActiveUserPage}
+          onLogout={logout}
+        >
+          {activeUserPage === "conflicts" ? (
+            <ConflictRequestsPage user={user} />
+          ) : activeUserPage === "team" ? (
+            <TeamHierarchyPage />
+          ) : (
+            <UserWorkspacePage
+              user={user}
+              page={activeUserPage}
+              onNavigate={setActiveUserPage}
+              onChangePassword={() => setChangingPassword(true)}
+            />
+          )}
+        </UserShell>
+        {passwordDialog}
       </>
     );
   }
@@ -592,51 +601,53 @@ function App() {
 
   return (
     <>
-    <SuperadminShell
-      user={user}
-      activePage={activePage}
-      title={details.title}
-      description={details.description}
-      onNavigate={setActivePage}
-      onLogout={logout}
-    >
-      {activePage === "dashboard" && (
-        <DashboardContent onNavigate={setActivePage} />
-      )}
+      <SuperadminShell
+        user={user}
+        activePage={activePage}
+        title={details.title}
+        description={details.description}
+        onNavigate={setActivePage}
+        onLogout={logout}
+      >
+        {activePage === "dashboard" && (
+          <DashboardContent onNavigate={setActivePage} />
+        )}
 
-      {activePage === "admins" && <AdminManagementPage />}
+        {activePage === "admins" && <AdminManagementPage />}
 
-      {activePage === "email" && (
-        <EmailConfigurationPage onBack={() => setActivePage("dashboard")} />
-      )}
+        {activePage === "email" && (
+          <EmailConfigurationPage onBack={() => setActivePage("dashboard")} />
+        )}
 
-      {activePage === "system-control" && <SystemControlPage />}
+        {activePage === "system-control" && <SystemControlPage />}
 
-      {activePage === "audit" && <AuditLogsPage />}
+        {activePage === "audit" && <AuditLogsPage />}
 
-      {activePage === "errors" && <SystemErrorsPage />}
+        {activePage === "errors" && <SystemErrorsPage />}
 
-      {activePage === "profile" && (
-        <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-          <h2 className="text-xl font-bold text-slate-950">{user.fullName}</h2>
+        {activePage === "profile" && (
+          <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+            <h2 className="text-xl font-bold text-slate-950">
+              {user.fullName}
+            </h2>
 
-          <p className="mt-2 text-slate-600">{user.email}</p>
+            <p className="mt-2 text-slate-600">{user.email}</p>
 
-          <p className="mt-1 text-sm font-semibold text-blue-700">
-            Practice: {user.practice}
-          </p>
+            <p className="mt-1 text-sm font-semibold text-blue-700">
+              Practice: {user.practice}
+            </p>
 
-          <button
-            type="button"
-            onClick={() => setChangingPassword(true)}
-            className="mt-6 rounded-lg bg-blue-700 px-5 py-3 font-bold text-white hover:bg-blue-800"
-          >
-            Change Password
-          </button>
-        </section>
-      )}
-    </SuperadminShell>
-    {passwordDialog}
+            <button
+              type="button"
+              onClick={() => setChangingPassword(true)}
+              className="mt-6 rounded-lg bg-blue-700 px-5 py-3 font-bold text-white hover:bg-blue-800"
+            >
+              Change Password
+            </button>
+          </section>
+        )}
+      </SuperadminShell>
+      {passwordDialog}
     </>
   );
 }

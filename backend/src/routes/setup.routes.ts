@@ -5,17 +5,14 @@ import bcrypt from "bcrypt";
 import { randomUUID } from "node:crypto";
 
 import { z } from "zod";
- 
-import { UserModel } from
 
-  "../models/user.model.js";
- 
+import { UserModel } from "../models/user.model.js";
+
 export const setupRouter = Router();
- 
+
 const completeSetupSchema = z
 
   .object({
-
     fullName: z
 
       .string()
@@ -27,7 +24,7 @@ const completeSetupSchema = z
       .max(100)
 
       .optional(),
- 
+
     full_name: z
 
       .string()
@@ -39,7 +36,7 @@ const completeSetupSchema = z
       .max(100)
 
       .optional(),
- 
+
     email: z
 
       .string()
@@ -48,12 +45,8 @@ const completeSetupSchema = z
 
       .email()
 
-      .transform((value) =>
+      .transform((value) => value.toLowerCase()),
 
-        value.toLowerCase(),
-
-      ),
- 
     password: z
 
       .string()
@@ -61,169 +54,90 @@ const completeSetupSchema = z
       .min(8)
 
       .max(128),
- 
+
     confirm_password: z
 
       .string()
 
       .optional(),
-
   })
 
   .refine(
-
-    (value) =>
-
-      Boolean(
-
-        value.fullName ??
-
-        value.full_name,
-
-      ),
+    (value) => Boolean(value.fullName ?? value.full_name),
 
     {
-
-      message:
-
-        "Full name is required.",
+      message: "Full name is required.",
 
       path: ["fullName"],
-
     },
-
   )
 
   .transform((value) => ({
-
     ...value,
- 
-    fullName:
 
-      (
-
-        value.fullName ??
-
-        value.full_name ??
-
-        ""
-
-      ).trim(),
-
+    fullName: (value.fullName ?? value.full_name ?? "").trim(),
   }));
- 
-setupRouter.get(
 
+setupRouter.get(
   "/status",
 
   async (_request, response, next) => {
-
     try {
+      const superadminExists = await UserModel.exists({
+        role: "SUPERADMIN",
 
-      const superadminExists =
-
-        await UserModel.exists({
-
-          role: "SUPERADMIN",
-
-          status: "ACTIVE",
-
-        });
- 
-      response.json({
-
-        setupRequired:
-
-          !superadminExists,
- 
-        completed:
-
-          Boolean(superadminExists),
-
+        status: "ACTIVE",
       });
 
+      response.json({
+        setupRequired: !superadminExists,
+
+        completed: Boolean(superadminExists),
+      });
     } catch (error) {
-
       next(error);
-
     }
-
   },
-
 );
- 
-setupRouter.post(
 
+setupRouter.post(
   ["/complete", "/superadmin"],
 
   async (request, response, next) => {
-
     try {
+      const existingSuperadmin = await UserModel.exists({
+        role: "SUPERADMIN",
+      });
 
-      const existingSuperadmin =
-
-        await UserModel.exists({
-
-          role: "SUPERADMIN",
-
-        });
- 
       if (existingSuperadmin) {
-
         response.status(409).json({
-
-          detail:
-
-            "Initial setup is already complete.",
-
+          detail: "Initial setup is already complete.",
         });
 
         return;
-
       }
- 
-      const payload =
 
-        completeSetupSchema.parse(
+      const payload = completeSetupSchema.parse(request.body);
 
-          request.body,
+      const emailExists = await UserModel.exists({
+        email: payload.email,
+      });
 
-        );
- 
-      const emailExists =
-
-        await UserModel.exists({
-
-          email: payload.email,
-
-        });
- 
       if (emailExists) {
-
         response.status(409).json({
-
-          detail:
-
-            "An account with this email already exists.",
-
+          detail: "An account with this email already exists.",
         });
 
         return;
-
       }
- 
-      const passwordHash =
 
-        await bcrypt.hash(
+      const passwordHash = await bcrypt.hash(
+        payload.password,
 
-          payload.password,
+        12,
+      );
 
-          12,
-
-        );
- 
       const user = await UserModel.create({
-
         userId: randomUUID(),
 
         fullName: payload.fullName,
@@ -239,29 +153,18 @@ setupRouter.post(
         mustChangePassword: false,
 
         passwordChangedAt: new Date(),
-
       });
- 
-      request.session.userId =
 
-        user.userId;
- 
-      request.session.role =
+      request.session.userId = user.userId;
 
-        "SUPERADMIN";
- 
-      request.session.email =
+      request.session.role = "SUPERADMIN";
 
-        user.email;
- 
+      request.session.email = user.email;
+
       response.status(201).json({
+        message: "Superadmin setup completed.",
 
-        message:
-
-          "Superadmin setup completed.",
- 
         user: {
-
           userId: user.userId,
 
           fullName: user.fullName,
@@ -270,22 +173,11 @@ setupRouter.post(
 
           role: user.role,
 
-          mustChangePassword:
-
-            user.mustChangePassword,
-
+          mustChangePassword: user.mustChangePassword,
         },
-
       });
-
     } catch (error) {
-
       next(error);
-
     }
-
   },
-
 );
-
- 
