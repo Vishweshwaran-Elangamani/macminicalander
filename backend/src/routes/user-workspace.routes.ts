@@ -116,6 +116,9 @@ function bookingDto(value: any) {
     reason: value.reason,
     status: value.status,
     approvedVmIds: value.approvedVmIds ?? [],
+    sourceConflictRequestId: value.sourceConflictRequestId ?? null,
+    conflictRequestLocked: Boolean(value.sourceConflictRequestId),
+    conflictRequestLockedReason: value.sourceConflictRequestId ? "This interval was assigned through an approved conflict request and cannot be requested again." : null,
     createdAt: value.createdAt,
     updatedAt: value.updatedAt,
   };
@@ -1341,15 +1344,8 @@ userWorkspaceRouter.post("/bookings", async (req, res, next) => {
         });
         return;
       }
-
-      if (
-        !slot.fullDay &&
-        minutes(slot.endTime) - minutes(slot.startTime) < 60
-      ) {
-        res.status(422).json({
-          detail: `Booking duration on ${slot.date} must be at least 1 hour (60 minutes).`,
-          code: "MINIMUM_ONE_HOUR_REQUIRED",
-        });
+      if (!slot.fullDay && minutes(slot.endTime) - minutes(slot.startTime) < 60) {
+        res.status(422).json({ detail: `Booking duration on ${slot.date} must be at least 1 hour (60 minutes).`, code: "MINIMUM_ONE_HOUR_REQUIRED" });
         return;
       }
     }
@@ -1532,7 +1528,11 @@ userWorkspaceRouter.put("/bookings/:id", async (req, res, next) => {
       res.status(403).json({ detail: "You can book only an assigned Stream." });
       return;
     }
-    const monthlyLimit = await enforceMonthlyUserBookingLimit(
+    if (!fullDay && minutes(endTime) - minutes(startTime) < 60) {
+      res.status(422).json({ detail: "Booking duration must be at least 1 hour (60 minutes).", code: "MINIMUM_ONE_HOUR_REQUIRED" });
+      return;
+    }
+        const monthlyLimit = await enforceMonthlyUserBookingLimit(
       user.userId,
       datesBetween(startDate, endDate),
       id,

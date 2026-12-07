@@ -189,12 +189,6 @@ adminCalendarFinalRouter.get(
         expected_vm_name: item.expectedVmName ?? null,
         terraformFolder: item.terraformFolder ?? null,
         terraform_folder: item.terraformFolder ?? null,
-        folderPath: item.terraformFolder ?? null,
-        folder_path: item.terraformFolder ?? null,
-        terraformStatePath: item.terraformStatePath ?? null,
-        terraform_state_path: item.terraformStatePath ?? null,
-        statePath: item.terraformStatePath ?? null,
-        state_path: item.terraformStatePath ?? null,
         enabled: item.enabled,
       }));
       res.json({
@@ -464,15 +458,8 @@ async function create(req: any, res: any, next: any, team = false) {
         });
         return;
       }
-
-      if (
-        !slot.fullDay &&
-        minutes(slot.endTime) - minutes(slot.startTime) < 60
-      ) {
-        res.status(422).json({
-          detail: `Booking duration on ${slot.date} must be at least 1 hour (60 minutes).`,
-          code: "MINIMUM_ONE_HOUR_REQUIRED",
-        });
+      if (!slot.fullDay && minutes(slot.endTime) - minutes(slot.startTime) < 60) {
+        res.status(422).json({ detail: `Booking duration on ${slot.date} must be at least 1 hour (60 minutes).`, code: "MINIMUM_ONE_HOUR_REQUIRED" });
         return;
       }
     }

@@ -48,6 +48,7 @@ const createSchema = z.object({
 const decisionSchema = z.object({
   decision: z.enum(["APPROVED", "REJECTED"]),
   note: z.string().trim().min(3).max(1000),
+  lateApprovalAcknowledged: z.boolean().optional().default(false),
 });
 const prioritySchema = z.object({
   priorityId: z.string().optional(),
@@ -399,11 +400,7 @@ conflictRequestRouter.post(
         return;
       }
       if (b.requesterStreamId === booking.streamId) {
-        r.status(422).json({
-          detail:
-            "Users from the same Stream cannot raise conflict requests against each other. Select a booking owned by a different Stream.",
-          code: "SAME_STREAM_CONFLICT_NOT_ALLOWED",
-        });
+        r.status(422).json({ detail: "Users from the same Stream cannot raise conflict requests against each other.", code: "SAME_STREAM_CONFLICT_NOT_ALLOWED" });
         return;
       }
       const start = mins(b.requestedStartTime),
@@ -417,18 +414,11 @@ conflictRequestRouter.post(
         return;
       }
       if (end - start < 60) {
-        r.status(422).json({
-          detail: "A conflict request must be at least 1 hour (60 minutes).",
-          code: "MINIMUM_ONE_HOUR_REQUIRED",
-        });
+        r.status(422).json({ detail: "A conflict request must be at least 1 hour (60 minutes).", code: "MINIMUM_ONE_HOUR_REQUIRED" });
         return;
       }
       if (booking.sourceConflictRequestId) {
-        r.status(409).json({
-          detail:
-            "This interval was assigned through an approved conflict request and cannot receive another conflict request.",
-          code: "TRANSFERRED_SLOT_CONFLICT_LOCKED",
-        });
+        r.status(409).json({ detail: "This interval was assigned through an approved conflict request and cannot receive another conflict request.", code: "TRANSFERRED_SLOT_CONFLICT_LOCKED" });
         return;
       }
       const priority: any = await ConflictPriorityModel.findOne({
@@ -568,6 +558,8 @@ conflictRequestRouter.get(
   async (q: Request, r: Response, n: NextFunction) => {
     try {
       await processConflictEscalations();
+      const reservation: any = await ReservationModel.findOne({ reservationId: q.params.bookingId }).lean();
+      const conflictRequestLocked = Boolean(reservation?.sourceConflictRequestId);
       const latest: any = await ConflictRequestModel.findOne({
         bookingId: q.params.bookingId,
         requesterUserId: actor(r).userId,
@@ -577,6 +569,8 @@ conflictRequestRouter.get(
       r.json({
         active: Boolean(latest && OPEN.includes(latest.status)),
         alreadyRequested: Boolean(latest),
+        conflictRequestLocked,
+        conflictRequestLockedReason: conflictRequestLocked ? "This interval was already assigned through an approved conflict request and cannot be requested again." : null,
         request: latest ? await dto(latest) : null,
       });
     } catch (e) {
@@ -634,6 +628,18 @@ async function decide(
         detail:
           "Only the booking owner or Primary, Secondary or Tertiary member of the booked team can decide.",
       });
+      return;
+    }
+    const now = new Date();
+    const requestStart = item.requestedStartAt ? new Date(item.requestedStartAt) : new Date(`${item.requestedDate}T${item.requestedStartTime}:00`);
+    const requestEnd = new Date(`${item.requestedDate}T${item.requestedEndTime}:00`);
+    const isLateApproval = admin && b.decision === "APPROVED" && now >= requestStart;
+    if (isLateApproval && now >= requestEnd) {
+      r.status(409).json({ detail: "The requested interval has already ended and cannot be approved.", code: "REQUEST_INTERVAL_ENDED" });
+      return;
+    }
+    if (isLateApproval && !b.lateApprovalAcknowledged) {
+      r.status(422).json({ detail: "The requested start time has passed. Acknowledge the warning before approving the remaining time.", code: "LATE_APPROVAL_ACKNOWLEDGEMENT_REQUIRED" });
       return;
     }
     let approvedReservationId: null | string = null;

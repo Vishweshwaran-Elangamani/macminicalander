@@ -4,8 +4,6 @@ import { useCallback, useEffect, useState } from "react";
 type Status = {
   active: boolean;
   alreadyRequested: boolean;
-  conflictRequestLocked?: boolean;
-  conflictRequestLockedReason?: string | null;
   request: null | {
     conflictRequestId: string;
     status: string;
@@ -29,8 +27,6 @@ export function ConflictRequestAvailability({
   const [status, setStatus] = useState<Status>({
     active: false,
     alreadyRequested: false,
-    conflictRequestLocked: false,
-    conflictRequestLockedReason: null,
     request: null,
   });
   const [loading, setLoading] = useState(true);
@@ -53,25 +49,13 @@ export function ConflictRequestAvailability({
     void load();
   }, [load]);
 
-  if (status.conflictRequestLocked) {
-    return (
-      <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
-        <b>Conflict request unavailable</b>
-        <p className="mt-1">
-          {status.conflictRequestLockedReason ||
-            "This interval was assigned through an approved conflict request and cannot be requested again."}
-        </p>
-      </div>
-    );
-  }
-
   if (status.alreadyRequested && status.request) {
     return (
       <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
         <b>Conflict request already created</b>
         <p className="mt-1">
-          {status.request.requestedDate} · {status.request.requestedStartTime}{" "}
-          to {status.request.requestedEndTime} · {status.request.priorityName}
+          {status.request.requestedDate} Â· {status.request.requestedStartTime}{" "}
+          to {status.request.requestedEndTime} Â· {status.request.priorityName}
         </p>
         <p className="mt-1">
           Status: {status.request.status.replaceAll("_", " ")}

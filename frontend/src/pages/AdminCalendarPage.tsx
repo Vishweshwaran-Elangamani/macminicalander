@@ -1,4 +1,3 @@
-import { streamColour } from "../components/admin/streamColours";
 import { ProfessionalCalendarGrid } from "../components/admin/ProfessionalCalendarGrid";
 import { StreamApprovedVmsPanel } from "../components/admin/StreamApprovedVmsPanel";
 import {
@@ -66,8 +65,8 @@ type ConflictPriority = {
   priorityId: string;
   name: string;
   score: number;
-  responseMinutes?: number;
-  finalDecisionBufferMinutes?: number;
+  responseMinutes: number;
+  finalDecisionBufferMinutes: number;
 };
 
 type ApiDetail =
@@ -1714,38 +1713,15 @@ export function AdminCalendarPage({
                 <ChevronRight />
               </button>
             </div>
-            <div className="flex flex-wrap gap-2 border-b px-4 py-3">
-              {Array.from(
-                new Set(
-                  (bookings ?? []).map(
-                    (b) =>
-                      b.stream?.name ??
-                      b.streamName ??
-                      (b.bookingType === "ADMIN_TEAM" ? "All Streams" : "Unknown Stream"),
-                  ),
-                ),
-              )
-                .sort()
-                .map((name) => {
-                  const c = streamColour(name);
-                  return (
-                    <span
-                      key={name}
-                      className="inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-bold"
-                      style={{ backgroundColor: c.bg, borderColor: c.border, color: c.text }}
-                    >
-                      <span className="h-2 w-2 rounded-full" style={{ backgroundColor: c.dot }} />
-                      {name === "All Streams" ? "Admin Team (all streams)" : name}
-                    </span>
-                  );
-                })}
-            </div>
             {view === "calendar" ? (
               <ProfessionalCalendarGrid
                 key={`${year}-${month}`}
                 year={year}
                 month={month}
                 bookings={bookings}
+                colorForStatus={(bookingStatus) =>
+                  colors[bookingStatus] || "border-slate-400 " + "bg-slate-50"
+                }
                 onRangeConfirm={async (confirmedStart, confirmedEnd) => {
                   const allowed = await validateUserSelectedRange(
                     confirmedStart,
@@ -1782,7 +1758,7 @@ export function AdminCalendarPage({
                     className={`grid w-full grid-cols-6 gap-3 border-l-4 p-4 text-left ${colors[b.status] || ""}`}
                   >
                     <b>
-                      {b.startDate}  â†’  {b.endDate}
+                      {b.startDate} â†’ {b.endDate}
                     </b>
                     <span>
                       {b.createdBy?.fullName ||
@@ -1944,13 +1920,10 @@ export function AdminCalendarPage({
                 {isUserViewer && selected.conflictRequestLocked && (
                   <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
                     <p className="font-bold">Conflict request unavailable</p>
-                    <p className="mt-1">
-                      {selected.conflictRequestLockedReason ||
-                        "This interval was assigned through an approved conflict request. No additional conflict request can be raised for this occupied interval."}
-                    </p>
+                    <p className="mt-1">{selected.conflictRequestLockedReason || "This interval was already assigned through an approved conflict request and cannot be requested again."}</p>
                   </div>
                 )}
-                                {(selected.overrideHistory?.length ?? 0) > 0 && (
+                {(selected.overrideHistory?.length ?? 0) > 0 && (
                   <div className="mt-5">
                     <b>Override History</b>
                     <pre className="mt-2 overflow-auto rounded bg-slate-950 p-3 text-xs text-white">
@@ -1976,7 +1949,7 @@ export function AdminCalendarPage({
                   </button>
                 </div>
                 <div className="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm">
-                  <b>Occupied booking:</b> {selected.startDate} Â· {" "}
+                  <b>Occupied booking:</b> {selected.startDate} Ã‚Â·{" "}
                   {selected.fullDay
                     ? "00:00 to 23:59"
                     : `${selected.startTime} to ${selected.endTime}`}
@@ -2044,8 +2017,8 @@ export function AdminCalendarPage({
                       <option value="">Select Priority</option>
                       {conflictPriorities.map((item) => (
                         <option key={item.priorityId} value={item.priorityId}>
-                          {item.name} Â· {item.score}% priority Â· team gets{" "}
-                          {Math.max(100 - item.score, 1)}% of available time
+                          {item.name} Ã‚Â· score {item.score} Ã‚Â· SLA{" "}
+                          {item.responseMinutes} min
                         </option>
                       ))}
                     </select>
@@ -2172,23 +2145,13 @@ export function AdminCalendarPage({
                         onChange={(event) => setPurpose(event.target.value)}
                         className="mt-2 h-11 w-full rounded border px-3"
                       >
-                        <option value="">
-                          {(purposes ?? []).length === 0
-                            ? "No purposes available"
-                            : "Select purpose"}
-                        </option>
+                        <option value="">Select purpose</option>
                         {(purposes ?? []).map((item) => (
                           <option key={item.purposeId} value={item.purposeId}>
                             {item.name}
                           </option>
                         ))}
                       </select>
-                      {(purposes ?? []).length === 0 && (
-                        <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                          No purposes are available for you yet. Ask an Admin to add an
-                          active USER purpose in Calendar Configuration.
-                        </p>
-                      )}
                     </label>
 
                     {bookingType === "STREAM" && (
