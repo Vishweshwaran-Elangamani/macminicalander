@@ -1,4 +1,13 @@
-import { streamColour } from "../components/admin/streamColours";
+import { streamCard, useStreamColours } from "../components/admin/streamColours";
+import {
+  dateOfIso,
+  isoOfDate,
+  onCalendarGoto,
+  publishCalendarState,
+  type CalendarMode,
+} from "../components/admin/calendarBus";
+import { WeekTimeGrid } from "../components/admin/WeekTimeGrid";
+import { gridStreamName } from "../components/admin/ProfessionalCalendarGrid";
 import { ProfessionalCalendarGrid } from "../components/admin/ProfessionalCalendarGrid";
 import { StreamApprovedVmsPanel } from "../components/admin/StreamApprovedVmsPanel";
 import {
@@ -63,8 +72,8 @@ type ConflictPriority = {
   priorityId: string;
   name: string;
   score: number;
-  responseMinutes?: number;
-  finalDecisionBufferMinutes?: number;
+  responseMinutes: number;
+  finalDecisionBufferMinutes: number;
 };
 
 type ApiDetail =
@@ -289,15 +298,22 @@ function bookingHasEnded(endDate: string, endTime?: string) {
   return endTime < currentTime;
 }
 
+const FILTER_CLASS = "h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700";
+
 type CalendarViewer = "ADMIN" | "USER";
 type AdminCalendarPageProps = { viewer?: CalendarViewer };
 export function AdminCalendarPage({
   viewer = "ADMIN",
 }: AdminCalendarPageProps) {
+  useStreamColours();
   const isUserViewer = viewer === "USER";
   const lastCalendarLoadKey = useRef("");
 
   const calendarLoadInProgress = useRef(false);
+  const [calendarLoading, setCalendarLoading] = useState(true);
+  const silentRefresh = useRef(false);
+  const [hiddenStreams, setHiddenStreams] = useState<string[]>([]);
+  const [attentionOnly, setAttentionOnly] = useState(false);
 
   const [ownedBookingIds, setOwnedBookingIds] = useState<Set<string>>(
     () => new Set<string>(),
@@ -305,8 +321,14 @@ export function AdminCalendarPage({
   const now = new Date(),
     [tab, setTab] = useState<AdminPageTab>("records"),
     [view, setView] = useState<"calendar" | "list">("calendar"),
-    [year, setYear] = useState(now.getFullYear()),
-    [month, setMonth] = useState(now.getMonth() + 1),
+    [mode, setMode] = useState<CalendarMode>(() =>
+      typeof window !== "undefined" && window.innerWidth < 768 ? "day" : "week",
+    ),
+    [anchor, setAnchor] = useState(() => isoOfDate(new Date())),
+    // Opens on the Week view; bookings load from the month the week starts in.
+    weekStartNow = new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay()),
+    [year, setYear] = useState(weekStartNow.getFullYear()),
+    [month, setMonth] = useState(weekStartNow.getMonth() + 1),
     [bookings, setBookings] = useState<B[]>([]),
     [practices, setPractices] = useState<P[]>([]),
     [streams, setStreams] = useState<S[]>([]),
@@ -341,6 +363,131 @@ export function AdminCalendarPage({
   const [fullDay, setFullDay] = useState(true);
 
   const [submitting, setSubmitting] = useState(false);
+
+  /* Week / Day / Month navigation shared with the sidebar mini calendar. */
+  function weekDays(iso: string, count: number) {
+    const d = dateOfIso(iso);
+    const first = new Date(d);
+    if (count === 7) first.setDate(d.getDate() - d.getDay());
+    return Array.from({ length: count }, (_, k) => {
+      const x = new Date(first);
+      x.setDate(first.getDate() + k);
+      return x;
+    });
+  }
+
+  function goToDate(iso: string, nextMode?: CalendarMode) {
+    const d = dateOfIso(iso);
+    const m = nextMode ?? mode;
+    setAnchor(iso);
+    if (nextMode) setMode(nextMode);
+    // Bookings are loaded for the shown month and the next one, so a week
+    // starting in the previous month must load from that earlier month.
+    const first = m === "week" ? weekDays(iso, 7)[0] : d;
+    setYear(first.getFullYear());
+    setMonth(first.getMonth() + 1);
+  }
+
+  function shiftPeriod(direction: 1 | -1) {
+    if (mode === "month") {
+      const target = new Date(year, month - 1 + direction, 1);
+      setYear(target.getFullYear());
+      setMonth(target.getMonth() + 1);
+      setAnchor(isoOfDate(target));
+      return;
+    }
+    const d = dateOfIso(anchor);
+    d.setDate(d.getDate() + direction * (mode === "week" ? 7 : 1));
+    goToDate(isoOfDate(d));
+  }
+
+  const busyDates = useMemo(() => {
+    const set = new Set<string>();
+    for (const b of bookings ?? []) {
+      if (["REMOVED_OPEN", "CANCELLED", "REJECTED"].includes(b.status)) continue;
+      const d = dateOfIso(b.startDate);
+      const end = dateOfIso(b.endDate);
+      for (let guard = 0; d <= end && guard < 62; guard += 1) {
+        set.add(isoOfDate(d));
+        d.setDate(d.getDate() + 1);
+      }
+    }
+    return [...set];
+  }, [bookings]);
+
+  useEffect(() => {
+    publishCalendarState({ anchor, mode, busy: busyDates });
+  }, [anchor, mode, busyDates]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        dialog ||
+        (target && /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName)) ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (key === "arrowleft") shiftPeriod(-1);
+      else if (key === "arrowright") shiftPeriod(1);
+      else if (key === "t") goToDate(isoOfDate(new Date()));
+      else if (key === "m") goToDate(anchor, "month");
+      else if (key === "w") goToDate(anchor, "week");
+      else if (key === "d") goToDate(anchor, "day");
+      else return;
+      event.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anchor, mode, year, month, dialog]);
+
+  const visibleBookings = useMemo(
+    () =>
+      (bookings ?? []).filter(
+        (b) =>
+          !hiddenStreams.includes(gridStreamName(b)) &&
+          (!attentionOnly ||
+            !["CONFIRMED", "ADMIN_BOOKING", "COMPLETED"].includes(b.status)),
+      ),
+    [bookings, hiddenStreams, attentionOnly],
+  );
+
+  const periodSummary = useMemo(() => {
+    const first = mode === "month" ? new Date(year, month - 1, 1) : weekDays(anchor, mode === "week" ? 7 : 1)[0];
+    const last =
+      mode === "month"
+        ? new Date(year, month, 0)
+        : weekDays(anchor, mode === "week" ? 7 : 1)[mode === "week" ? 6 : 0];
+    const from = isoOfDate(first);
+    const to = isoOfDate(last);
+    const list = (bookings ?? []).filter(
+      (b) =>
+        b.startDate <= to &&
+        b.endDate >= from &&
+        !["REMOVED_OPEN", "CANCELLED", "REJECTED"].includes(b.status),
+    );
+    return {
+      total: list.length,
+      streams: new Set(list.map((b) => gridStreamName(b))).size,
+      pending: list.filter((b) => !["CONFIRMED", "ADMIN_BOOKING", "COMPLETED"].includes(b.status)).length,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bookings, mode, anchor, year, month]);
+
+  useEffect(
+    () =>
+      onCalendarGoto((iso) => {
+        goToDate(iso, mode === "month" ? "week" : mode);
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mode],
+  );
 
   const [monthlyBookingLimit, setMonthlyBookingLimit] = useState<{
     month: string;
@@ -481,6 +628,7 @@ export function AdminCalendarPage({
     }
 
     calendarLoadInProgress.current = true;
+    if (!silentRefresh.current) setCalendarLoading(true);
 
     try {
       if (isUserViewer) {
@@ -659,6 +807,7 @@ export function AdminCalendarPage({
       setPurposes(purposeData.purposes ?? []);
     } finally {
       calendarLoadInProgress.current = false;
+      setCalendarLoading(false);
     }
   }, [email, isUserViewer, month, practice, status, stream, viewer, year]);
   useEffect(() => {
@@ -1113,11 +1262,13 @@ export function AdminCalendarPage({
 
       try {
         lastCalendarLoadKey.current = "";
+        silentRefresh.current = true;
         await load();
       } catch {
         // Existing Calendar error handling remains
         // responsible for displaying load failures.
       } finally {
+        silentRefresh.current = false;
         refreshRunning = false;
       }
     }
@@ -1594,16 +1745,100 @@ export function AdminCalendarPage({
         <PageLog pageKey="calendar" />
       ) : (
         <>
-          <section className="rounded-xl border bg-white">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b p-5">
+          <section className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4">
               <div>
-                <h2 className="text-xl font-bold">Common Calendar</h2>
-                <p className="text-sm text-slate-600">
-                  Admin manages reservations and availability only. No VM
-                  scheduling.
-                </p>
+                <b className="block text-xl font-extrabold text-brand-navy">
+                  {(() => {
+                    if (mode === "day")
+                      return dateOfIso(anchor).toLocaleString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+                    if (mode === "month")
+                      return new Date(year, month - 1, 1).toLocaleString(undefined, { month: "long", year: "numeric" });
+                    const days = weekDays(anchor, 7);
+                    const first = days[0];
+                    const last = days[6];
+                    return first.getMonth() === last.getMonth()
+                      ? first.toLocaleString(undefined, { month: "long", year: "numeric" })
+                      : `${first.toLocaleString(undefined, { month: "short" })} – ${last.toLocaleString(undefined, { month: "short", year: "numeric" })}`;
+                  })()}
+                </b>
+                <span className="mt-1 flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-500">
+                  <span className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-600">
+                    {periodSummary.total} booking{periodSummary.total === 1 ? "" : "s"}
+                  </span>
+                  <span className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-600">
+                    {periodSummary.streams} stream{periodSummary.streams === 1 ? "" : "s"}
+                  </span>
+                  {(periodSummary.pending > 0 || attentionOnly) && (
+                    <button
+                      type="button"
+                      aria-pressed={attentionOnly}
+                      onClick={() => setAttentionOnly((v) => !v)}
+                      title={attentionOnly ? "Show all bookings" : "Show only bookings that need attention"}
+                      className={`rounded-md px-2 py-0.5 font-bold transition ${attentionOnly ? "bg-amber-500 text-white" : "bg-amber-100 text-amber-800 hover:bg-amber-200"}`}
+                    >
+                      {periodSummary.pending} pending{attentionOnly ? " · showing only" : ""}
+                    </button>
+                  )}
+                </span>
+                {mode === "week" && (
+                  <span className="text-xs font-semibold text-slate-500">
+                    {weekDays(anchor, 7)[0].toLocaleString(undefined, { day: "numeric", month: "short" })} –{" "}
+                    {weekDays(anchor, 7)[6].toLocaleString(undefined, { day: "numeric", month: "short" })}
+                  </span>
+                )}
               </div>
-              <div className="flex gap-2">
+
+              <div className="flex rounded-xl bg-slate-100 p-1 text-sm font-bold" role="tablist" aria-label="Calendar view">
+                {(["month", "week", "day"] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    role="tab"
+                    aria-selected={mode === m}
+                    onClick={() => {
+                      setView("calendar");
+                      if (m === "month") {
+                        setMode("month");
+                        const d = dateOfIso(anchor);
+                        setYear(d.getFullYear());
+                        setMonth(d.getMonth() + 1);
+                      } else {
+                        goToDate(anchor, m);
+                      }
+                    }}
+                    className={`rounded-lg px-4 py-1.5 capitalize transition ${
+                      mode === m ? "bg-brand-navy text-white shadow" : "text-slate-500 hover:text-brand-navy"
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => goToDate(isoOfDate(new Date()))}
+                  className="h-10 rounded-lg border border-slate-200 bg-white px-4 text-sm font-bold text-brand-navy hover:bg-slate-50"
+                >
+                  Today
+                </button>
+                <button
+                  aria-label="Previous"
+                  className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  onClick={() => shiftPeriod(-1)}
+                >
+                  <ChevronLeft />
+                </button>
+                <button
+                  aria-label="Next"
+                  className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  onClick={() => shiftPeriod(1)}
+                >
+                  <ChevronRight />
+                </button>
+                <span className="mx-1 h-6 w-px bg-slate-200" />
                 <button
                   onClick={() => {
                     setStart("");
@@ -1611,14 +1846,14 @@ export function AdminCalendarPage({
                     setMessage("");
                     openDialog("booking");
                   }}
-                  className="flex gap-2 rounded bg-blue-800 px-4 py-2 font-bold text-white"
+                  className="flex h-10 items-center gap-2 rounded-lg bg-brand-navy px-4 text-sm font-bold text-white hover:opacity-90"
                 >
                   <Plus />
                   New Booking
                 </button>
                 <button
                   onClick={() => openDialog("legend")}
-                  className="rounded border p-2"
+                  className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
                 >
                   <Info />
                 </button>
@@ -1628,12 +1863,13 @@ export function AdminCalendarPage({
               className={
                 isUserViewer
                   ? "hidden"
-                  : "grid gap-3 border-b p-4 md:grid-cols-5"
+                  : "flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-3"
               }
             >
               {bookingType === "STREAM" && (
                 <>
                   <select
+                className={FILTER_CLASS}
                     value={practice}
                     onChange={(e) => {
                       setPractice(e.target.value);
@@ -1648,6 +1884,7 @@ export function AdminCalendarPage({
                     ))}
                   </select>
                   <select
+                className={FILTER_CLASS}
                     value={stream}
                     onChange={(e) => setStream(e.target.value)}
                   >
@@ -1663,6 +1900,7 @@ export function AdminCalendarPage({
                 </>
               )}
               <select
+                className={FILTER_CLASS}
                 value={status}
                 onChange={(e) => setStatus(e.target.value)}
               >
@@ -1672,46 +1910,33 @@ export function AdminCalendarPage({
                 ))}
               </select>
               <input
+                className={FILTER_CLASS}
                 placeholder="User email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />
-              <div className="flex rounded border p-1">
-                <button onClick={() => setView("calendar")} className="px-3">
-                  <CalendarDays />
+              <div className="flex h-10 rounded-lg border border-slate-200 bg-white p-1" role="group" aria-label="Calendar or list">
+                <button
+                  type="button"
+                  aria-label="Calendar view"
+                  aria-pressed={view === "calendar"}
+                  onClick={() => setView("calendar")}
+                  className={`rounded-lg px-3 transition ${view === "calendar" ? "bg-brand-navy text-white" : "text-slate-500 hover:text-brand-navy"}`}
+                >
+                  <CalendarDays className="h-5 w-5" />
                 </button>
-                <button onClick={() => setView("list")} className="px-3">
-                  <List />
+                <button
+                  type="button"
+                  aria-label="List view"
+                  aria-pressed={view === "list"}
+                  onClick={() => setView("list")}
+                  className={`rounded-lg px-3 transition ${view === "list" ? "bg-brand-navy text-white" : "text-slate-500 hover:text-brand-navy"}`}
+                >
+                  <List className="h-5 w-5" />
                 </button>
               </div>
             </div>
-            <div className="flex items-center justify-between border-b p-4">
-              <button
-                onClick={() =>
-                  month === 1
-                    ? (setYear(year - 1), setMonth(12))
-                    : setMonth(month - 1)
-                }
-              >
-                <ChevronLeft />
-              </button>
-              <b>
-                {new Date(year, month - 1).toLocaleString(undefined, {
-                  month: "long",
-                  year: "numeric",
-                })}
-              </b>
-              <button
-                onClick={() =>
-                  month === 12
-                    ? (setYear(year + 1), setMonth(1))
-                    : setMonth(month + 1)
-                }
-              >
-                <ChevronRight />
-              </button>
-            </div>
-            <div className="flex flex-wrap gap-2 border-b px-4 py-3">
+            <div className="flex flex-wrap gap-2 border-b border-slate-200 px-4 py-2.5">
               {Array.from(
                 new Set(
                   (bookings ?? []).map(
@@ -1724,25 +1949,72 @@ export function AdminCalendarPage({
               )
                 .sort()
                 .map((name) => {
-                  const c = streamColour(name);
                   return (
-                    <span
+                    <button
+                      type="button"
                       key={name}
-                      className="inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-bold"
-                      style={{ backgroundColor: c.bg, borderColor: c.border, color: c.text }}
+                      aria-pressed={!hiddenStreams.includes(name)}
+                      title={hiddenStreams.includes(name) ? "Click to show" : "Click to hide"}
+                      onClick={() =>
+                        setHiddenStreams((prev) =>
+                          prev.includes(name) ? prev.filter((n) => n !== name) : [...prev, name],
+                        )
+                      }
+                      className={`inline-flex items-center gap-2 rounded-md border px-2.5 py-1 text-xs font-semibold transition ${hiddenStreams.includes(name) ? "border-dashed border-slate-300 bg-white text-slate-400" : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"}`}
                     >
-                      <span className="h-2 w-2 rounded-full" style={{ backgroundColor: c.dot }} />
-                      {name === "All Streams" ? "Admin Team (all streams)" : name}
-                    </span>
+                      <span
+                        className="h-2.5 w-2.5 rounded-full"
+                        style={{ backgroundColor: hiddenStreams.includes(name) ? "#cbd5e1" : streamCard(name).accent }}
+                      />
+                      <span className={hiddenStreams.includes(name) ? "line-through" : ""}>
+                        {name === "All Streams" ? "Admin Team (all streams)" : name}
+                      </span>
+                    </button>
                   );
                 })}
+              {(hiddenStreams.length > 0 || attentionOnly) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHiddenStreams([]);
+                    setAttentionOnly(false);
+                  }}
+                  className="rounded-md px-2.5 py-1 text-xs font-bold text-brand-navy underline underline-offset-2"
+                >
+                  Show all
+                </button>
+              )}
             </div>
-            {view === "calendar" ? (
+            {view === "calendar" && mode !== "month" ? (
+              <WeekTimeGrid
+                days={weekDays(anchor, mode === "week" ? 7 : 1)}
+                bookings={visibleBookings}
+                onBookingOpen={(booking, clickedDate) => {
+                  setOccurrenceDate(clickedDate);
+                  setRemoveScope("THIS_DATE");
+                  setSelectedRemoveDates([clickedDate]);
+                  setSelected(booking as B);
+                }}
+                loading={calendarLoading}
+                onSlotClick={async (date, slotStart, slotEnd) => {
+                  const allowed = await validateUserSelectedRange(date, date);
+                  if (!allowed) return;
+                  setStart(date);
+                  setEnd(date);
+                  setMessage("");
+                  openDialog("booking");
+                  // Pre-fill the time that was clicked or dragged.
+                  setFullDay(false);
+                  setStartTime(slotStart);
+                  setEndTime(slotEnd);
+                }}
+              />
+            ) : view === "calendar" ? (
               <ProfessionalCalendarGrid
                 key={`${year}-${month}`}
                 year={year}
                 month={month}
-                bookings={bookings}
+                bookings={visibleBookings}
                 onRangeConfirm={async (confirmedStart, confirmedEnd) => {
                   const allowed = await validateUserSelectedRange(
                     confirmedStart,
@@ -2031,8 +2303,8 @@ export function AdminCalendarPage({
                       <option value="">Select Priority</option>
                       {conflictPriorities.map((item) => (
                         <option key={item.priorityId} value={item.priorityId}>
-                          {item.name} · {item.score}% priority · team gets{" "}
-                          {Math.max(100 - item.score, 1)}% of available time
+                          {item.name} · score {item.score} · SLA{" "}
+                          {item.responseMinutes} min
                         </option>
                       ))}
                     </select>

@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus, X } from "lucide-react";
 import type { AuthUser } from "../types/auth";
 import type { UserPage } from "../components/layout/UserShell";
-import { streamColour } from "../components/admin/streamColours";
+import { streamColour, useStreamColours } from "../components/admin/streamColours";
 import { AdminCalendarPage } from "./AdminCalendarPage";
 type VM = { templateId: string; displayName: string; vmName: string };
 type AssignmentLevel = "PRIMARY" | "SECONDARY" | "TERTIARY";
@@ -32,7 +32,6 @@ type Booking = {
   purpose: string;
   reason: string;
   status: string;
-
   createdAt: string;
   updatedAt: string;
 };
@@ -59,6 +58,8 @@ async function json(response: Response) {
   return body;
 }
 type BookingState = "upcoming" | "completed" | "cancelled";
+type BookingFilter = "all" | BookingState;
+
 function bookingState(b: Booking): BookingState {
   if (["CANCELLED", "REJECTED"].includes(b.status)) return "cancelled";
   return b.endDate < key(new Date()) ? "completed" : "upcoming";
@@ -74,8 +75,7 @@ function daysFromToday(date: string) {
 
 function whenLabel(b: Booking) {
   const state = bookingState(b);
-  if (state === "cancelled")
-    return b.status === "REJECTED" ? "Rejected" : "Cancelled";
+  if (state === "cancelled") return b.status === "REJECTED" ? "Rejected" : "Cancelled";
   if (state === "completed") return "Completed";
   const start = daysFromToday(b.startDate);
   if (start > 1) return `Starts in ${start} days`;
@@ -102,6 +102,7 @@ export function UserWorkspacePage({
   onNavigate,
   onChangePassword,
 }: Props) {
+  useStreamColours();
   const now = new Date();
   const [options, setOptions] = useState<{
     practices: Practice[];
@@ -124,10 +125,12 @@ export function UserWorkspacePage({
   const [message, setMessage] = useState("");
   const [messageOk, setMessageOk] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [, setLoading] = useState(true);
+  const [loading, setLoading] = useState(true);
   const [cancelTarget, setCancelTarget] = useState<Booking | null>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [cancelError, setCancelError] = useState("");
+  const [filter, setFilter] = useState<BookingFilter>("all");
+  const [search, setSearch] = useState("");
   const load = useCallback(async () => {
     try {
       const [o, b, d] = await Promise.all([
@@ -150,20 +153,49 @@ export function UserWorkspacePage({
   useEffect(() => {
     void load();
   }, [load]);
-
   useEffect(() => {
-    const refresh = () => void load();
-    window.addEventListener("macmini:calendar-updated", refresh);
-    const channel =
-      "BroadcastChannel" in window
-        ? new BroadcastChannel("macmini-calendar-updates")
-        : null;
-    if (channel) channel.onmessage = refresh;
-    return () => {
-      window.removeEventListener("macmini:calendar-updated", refresh);
-      channel?.close();
+    if (!message || !messageOk || modal) return;
+    const timer = window.setTimeout(() => setMessage(""), 6000);
+    return () => window.clearTimeout(timer);
+  }, [message, messageOk, modal]);
+  useEffect(() => {
+    if (!modal && !cancelTarget) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setModal(false);
+      setCancelTarget(null);
     };
-  }, [load]);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [modal, cancelTarget]);
+  const counts = useMemo(() => {
+    const c = { all: bookings.length, upcoming: 0, completed: 0, cancelled: 0 };
+    for (const b of bookings) c[bookingState(b)] += 1;
+    return c;
+  }, [bookings]);
+  const nextBooking = useMemo(
+    () =>
+      bookings
+        .filter((b) => bookingState(b) === "upcoming")
+        .sort((a, b) => a.startDate.localeCompare(b.startDate))[0],
+    [bookings],
+  );
+  const visibleBookings = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return bookings
+      .filter((b) => filter === "all" || bookingState(b) === filter)
+      .filter(
+        (b) =>
+          !q ||
+          [b.stream?.name, b.practice?.name, b.purpose, b.startDate, b.endDate, ...(b.vms ?? []).map((v) => v.vmName)]
+            .join(" ")
+            .toLowerCase()
+            .includes(q),
+      )
+      .sort((a, b) =>
+        filter === "upcoming" ? a.startDate.localeCompare(b.startDate) : b.startDate.localeCompare(a.startDate),
+      );
+  }, [bookings, filter, search]);
   const streams = useMemo(
     () =>
       options.practices.find((p) => p.practiceId === practice)?.streams || [],
@@ -315,7 +347,7 @@ export function UserWorkspacePage({
                         key={stream.streamId}
                         className="rounded-full bg-blue-50 px-3 py-1 text-sm font-semibold text-blue-800"
                       >
-                        {stream.name} Â· {label}
+                        {stream.name} · {label}
                       </span>
                     );
                   })}
@@ -394,7 +426,7 @@ export function UserWorkspacePage({
                   {p.streams
                     .map(
                       (s) =>
-                        `${s.name} Â· ${
+                        `${s.name} · ${
                           (s.assignmentLevel ?? s.assignment_level)
                             ? `${(s.assignmentLevel ?? s.assignment_level)!.charAt(0)}${(s.assignmentLevel ?? s.assignment_level)!.slice(1).toLowerCase()} member`
                             : "Default User"
@@ -409,39 +441,122 @@ export function UserWorkspacePage({
       )}
       {page === "bookings" && (
         <section className="mt-6 space-y-3">
-          {bookings.map((b) => (
+          {loading && (
+            <div className="space-y-3" aria-busy="true" aria-label="Loading bookings">
+              {[0, 1, 2].map((n) => (
+                <div key={n} className="h-24 animate-pulse rounded-xl bg-white/70" />
+              ))}
+            </div>
+          )}
+          {!loading && bookings.length > 0 && (
+            <>
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                {([
+                  ["all", "All bookings", "#2b1a8a"],
+                  ["upcoming", "Upcoming", "#10b981"],
+                  ["completed", "Completed", "#64748b"],
+                  ["cancelled", "Cancelled", "#ef4444"],
+                ] as const).map(([id, label, colour]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setFilter(id)}
+                    aria-pressed={filter === id}
+                    className={`rounded-2xl border bg-white p-4 text-left shadow-sm transition hover:shadow-md ${
+                      filter === id ? "ring-2 ring-brand-purple" : ""
+                    }`}
+                    style={{ borderTop: `4px solid ${colour}` }}
+                  >
+                    <p className="text-3xl font-extrabold text-brand-navy">{counts[id]}</p>
+                    <p className="mt-1 text-xs font-bold uppercase tracking-wide text-slate-500">{label}</p>
+                  </button>
+                ))}
+              </div>
+
+              {nextBooking && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-[#1d1470] via-[#2b1a8a] to-brand-purple px-5 py-4 text-white">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-white/70">Next booking</p>
+                    <p className="mt-1 text-lg font-extrabold">
+                      {nextBooking.stream.name} · {nextBooking.practice.name}
+                    </p>
+                    <p className="text-sm text-white/80">
+                      {nextBooking.startDate}
+                      {nextBooking.endDate !== nextBooking.startDate ? ` to ${nextBooking.endDate}` : ""} ·{" "}
+                      {nextBooking.fullDay ? "Full day" : `${nextBooking.startTime} to ${nextBooking.endTime}`}
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-white px-4 py-1.5 text-sm font-extrabold text-brand-navy">
+                    {whenLabel(nextBooking)}
+                  </span>
+                </div>
+              )}
+
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search by stream, practice, VM or date"
+                aria-label="Search bookings"
+                className="h-11 w-full rounded-xl border bg-white px-4 text-sm"
+              />
+
+              {visibleBookings.length === 0 && (
+                <div className="rounded-xl border bg-white p-8 text-center text-sm text-slate-600">
+                  No bookings match this filter.{" "}
+                  <button
+                    type="button"
+                    className="font-bold text-brand-purple underline"
+                    onClick={() => {
+                      setFilter("all");
+                      setSearch("");
+                    }}
+                  >
+                    Clear filters
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+          {!loading && bookings.length === 0 && !message && (
+              <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center">
+                <h2 className="text-lg font-bold text-slate-900">No bookings yet</h2>
+                <p className="mt-2 text-sm text-slate-600">Bookings created by this account will appear here.</p>
+                <button
+                  type="button"
+                  onClick={() => reset()}
+                  className="mt-5 rounded-xl bg-blue-700 px-5 py-2.5 font-bold text-white"
+                >
+                  Create your first booking
+                </button>
+              </div>
+            )}
+            {visibleBookings.map((b) => (
             <article
               key={b.bookingId}
               className="rounded-xl border border-l-4 bg-white p-5"
-              style={{
-                borderLeftColor: streamColour(b.stream?.name ?? "").dot,
-              }}
+              style={{ borderLeftColor: streamColour(b.stream?.name ?? "").dot }}
             >
               <div className="flex flex-wrap justify-between gap-3">
                 <div>
                   <b>{b.stream.name}</b>
                   <p className="text-sm text-slate-600">
-                    {b.practice.name} Ã‚Â·{" "}
-                    {b.vms.map((v) => v.vmName).join(", ")}
+                    {b.practice.name} · {b.vms.map((v) => v.vmName).join(", ")}
                   </p>
                   <p className="mt-1 text-sm">
-                    {b.startDate} to {b.endDate} Ã‚Â·{" "}
+                    {b.startDate} to {b.endDate} · {" "}
                     {b.fullDay ? "Full day" : `${b.startTime} to ${b.endTime}`}
                   </p>
                 </div>
                 <div className="text-right">
-                  <span
-                    className={`rounded-full px-3 py-1 text-xs font-bold ${STATE_STYLE[bookingState(b)]}`}
-                  >
+                  <span className={`rounded-full px-3 py-1 text-xs font-bold ${STATE_STYLE[bookingState(b)]}`}>
                     {["CANCELLED", "REJECTED"].includes(b.status)
                       ? b.status
                       : historical(b)
                         ? "COMPLETED"
                         : b.status}
                   </span>
-                  <p className="mt-2 text-xs font-semibold text-slate-500">
-                    {whenLabel(b)}
-                  </p>
+                  <p className="mt-2 text-xs font-semibold text-slate-500">{whenLabel(b)}</p>
                 </div>
               </div>
               {!historical(b) &&
@@ -542,9 +657,7 @@ export function UserWorkspacePage({
                   className="mt-1 h-11 w-full rounded border px-3"
                 >
                   <option value="">
-                    {options.purposes.length === 0
-                      ? "No purposes available"
-                      : "Select Purpose"}
+                    {options.purposes.length === 0 ? "No purposes available" : "Select Purpose"}
                   </option>
                   {options.purposes.map((p) => (
                     <option key={p.purposeId}>{p.name}</option>
@@ -552,8 +665,8 @@ export function UserWorkspacePage({
                 </select>
                 {options.purposes.length === 0 && (
                   <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                    No purposes are available for you yet. Ask an Admin to add
-                    an active USER purpose in Calendar Configuration.
+                    No purposes are available for you yet. Ask an Admin to add an active USER purpose in
+                    Calendar Configuration.
                   </p>
                 )}
               </label>
@@ -622,10 +735,8 @@ export function UserWorkspacePage({
               />
             </label>
             {message && (
-              <div
-                role="alert"
-                className="mt-3 rounded bg-red-50 p-3 text-red-800"
-              >
+              <div role="alert"
+                className="mt-3 rounded bg-red-50 p-3 text-red-800">
                 {message}
               </div>
             )}
@@ -670,10 +781,7 @@ export function UserWorkspacePage({
               />
             </label>
             {cancelError && (
-              <div
-                role="alert"
-                className="mt-3 rounded bg-red-50 p-3 text-sm text-red-800"
-              >
+              <div role="alert" className="mt-3 rounded bg-red-50 p-3 text-sm text-red-800">
                 {cancelError}
               </div>
             )}
@@ -698,3 +806,4 @@ export function UserWorkspacePage({
     </>
   );
 }
+

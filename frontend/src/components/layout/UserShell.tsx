@@ -1,4 +1,6 @@
  
+import { Fragment } from "react";
+import { SidebarMiniCalendar } from "../admin/SidebarMiniCalendar";
 import {
   CalendarDays,
   CircleHelp,
@@ -132,8 +134,8 @@ export function UserShell({
                 const I = n.icon;
  
                 return (
+                  <Fragment key={n.id}>
                   <button
-                    key={n.id}
                     data-tour={n.id}
                     onClick={() => {
                       onNavigate(n.id);
@@ -149,10 +151,14 @@ export function UserShell({
                     <I className="h-5 w-5 shrink-0" />
                     {!collapsed && n.label}
                   </button>
+                  {n.id === "calendar" && activePage === "calendar" && !collapsed && (
+                    <SidebarMiniCalendar />
+                  )}
+                  </Fragment>
                 );
               })}
             </nav>
- 
+
             <SidebarFooter
               fullName={user.fullName}
               email={user.email}
