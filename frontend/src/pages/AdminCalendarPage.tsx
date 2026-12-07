@@ -53,6 +53,9 @@ type B = {
   removedOpenForBooking: boolean | null;
   vms: VM[];
   overrideHistory: unknown[];
+  sourceConflictRequestId?: string | null;
+  conflictRequestLocked?: boolean;
+  conflictRequestLockedReason?: string | null;
 };
 type Block = {
   block_id: string;
@@ -2051,7 +2054,7 @@ export function AdminCalendarPage({
                     className={`grid w-full grid-cols-6 gap-3 border-l-4 p-4 text-left ${colors[b.status] || ""}`}
                   >
                     <b>
-                      {b.startDate}  →  {b.endDate}
+                      {b.startDate} → {b.endDate}
                     </b>
                     <span>
                       {b.createdBy?.fullName ||
@@ -2196,6 +2199,7 @@ export function AdminCalendarPage({
                 </div>
                 {isUserViewer &&
                   !ownedBookingIds.has(selected.bookingId) &&
+                  !selected.conflictRequestLocked &&
                   selected.status !== "ADMIN_TEAM" &&
                   !bookingHasEnded(
                     selected.endDate,
@@ -2209,6 +2213,12 @@ export function AdminCalendarPage({
                       Request occupied time
                     </button>
                   )}
+                {isUserViewer && selected.conflictRequestLocked && (
+                  <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
+                    <p className="font-bold">Conflict request unavailable</p>
+                    <p className="mt-1">{selected.conflictRequestLockedReason || "This interval was already assigned through an approved conflict request and cannot be requested again."}</p>
+                  </div>
+                )}
                 {(selected.overrideHistory?.length ?? 0) > 0 && (
                   <div className="mt-5">
                     <b>Override History</b>
@@ -2235,7 +2245,7 @@ export function AdminCalendarPage({
                   </button>
                 </div>
                 <div className="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm">
-                  <b>Occupied booking:</b> {selected.startDate} · {" "}
+                  <b>Occupied booking:</b> {selected.startDate} ·{" "}
                   {selected.fullDay
                     ? "00:00 to 23:59"
                     : `${selected.startTime} to ${selected.endTime}`}
@@ -2431,23 +2441,13 @@ export function AdminCalendarPage({
                         onChange={(event) => setPurpose(event.target.value)}
                         className="mt-2 h-11 w-full rounded border px-3"
                       >
-                        <option value="">
-                          {(purposes ?? []).length === 0
-                            ? "No purposes available"
-                            : "Select purpose"}
-                        </option>
+                        <option value="">Select purpose</option>
                         {(purposes ?? []).map((item) => (
                           <option key={item.purposeId} value={item.purposeId}>
                             {item.name}
                           </option>
                         ))}
                       </select>
-                      {(purposes ?? []).length === 0 && (
-                        <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                          No purposes are available for you yet. Ask an Admin to add an
-                          active USER purpose in Calendar Configuration.
-                        </p>
-                      )}
                     </label>
 
                     {bookingType === "STREAM" && (

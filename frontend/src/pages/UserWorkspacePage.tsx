@@ -104,6 +104,8 @@ export function UserWorkspacePage({
 }: Props) {
   useStreamColours();
   const now = new Date();
+  const [year] = useState(now.getFullYear());
+  const [month] = useState(now.getMonth() + 1);
   const [options, setOptions] = useState<{
     practices: Practice[];
     purposes: { purposeId: string; name: string }[];
@@ -137,9 +139,56 @@ export function UserWorkspacePage({
         fetch("/api/user/options", { credentials: "include" }),
         fetch("/api/user/bookings", { credentials: "include" }),
         fetch("/api/user/dashboard", { credentials: "include" }),
+        fetch(`/api/user/calendar?year=${year}&month=${month}`, {
+          credentials: "include",
+        }),
       ]);
       setOptions(await json(o));
-      setBookings((await json(b)).bookings || []);
+      const bookingBody = await json(b);
+    const normalizedBookings = (bookingBody.bookings || [])
+      .map((item: any): Booking | null => {
+        const practiceValue = item.practice || {
+          practiceId: item.practiceId || item.practice_id || "",
+          name: item.practiceName || item.practice_name || "Unknown Practice",
+        };
+        const streamValue = item.stream || {
+          streamId: item.streamId || item.stream_id || "",
+          name: item.streamName || item.stream_name || "Unknown Stream",
+        };
+        const bookingId = item.bookingId || item.booking_id || item.reservationId;
+        if (!bookingId) return null;
+        return {
+          ...item,
+          bookingId,
+          practice: {
+            practiceId: practiceValue?.practiceId || practiceValue?.practice_id || "",
+            name: practiceValue?.name || "Unknown Practice",
+          },
+          stream: {
+            streamId: streamValue?.streamId || streamValue?.stream_id || "",
+            name: streamValue?.name || "Unknown Stream",
+          },
+          vms: Array.isArray(item.vms)
+            ? item.vms.map((entry: any) => ({
+                templateId: entry.templateId || entry.template_id || "",
+                displayName: entry.displayName || entry.display_name || entry.vmName || entry.vm_name || "VM",
+                vmName: entry.vmName || entry.vm_name || entry.displayName || entry.display_name || "VM",
+              }))
+            : [],
+          startDate: item.startDate || item.start_date || "",
+          endDate: item.endDate || item.end_date || item.startDate || item.start_date || "",
+          startTime: item.startTime || item.start_time || "00:00",
+          endTime: item.endTime || item.end_time || "23:59",
+          fullDay: Boolean(item.fullDay ?? item.full_day),
+          purpose: item.purpose || "",
+          reason: item.reason || "",
+          status: item.status || "UNKNOWN",
+          createdAt: item.createdAt || item.created_at || "",
+          updatedAt: item.updatedAt || item.updated_at || "",
+        };
+      })
+      .filter((item: Booking | null): item is Booking => item !== null);
+    setBookings(normalizedBookings);
       setDays((await json(d)).days || []);
     } catch (e) {
       setMessageOk(false);
@@ -149,9 +198,22 @@ export function UserWorkspacePage({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [month, year]);
   useEffect(() => {
     void load();
+  }, [load]);
+  useEffect(() => {
+    const refresh = () => void load();
+    window.addEventListener("macmini:calendar-updated", refresh);
+    const channel =
+      "BroadcastChannel" in window
+        ? new BroadcastChannel("macmini-calendar-updates")
+        : null;
+    if (channel) channel.onmessage = refresh;
+    return () => {
+      window.removeEventListener("macmini:calendar-updated", refresh);
+      channel?.close();
+    };
   }, [load]);
   useEffect(() => {
     if (!message || !messageOk || modal) return;
@@ -478,7 +540,7 @@ export function UserWorkspacePage({
                   <div>
                     <p className="text-xs font-bold uppercase tracking-wider text-white/70">Next booking</p>
                     <p className="mt-1 text-lg font-extrabold">
-                      {nextBooking.stream.name} · {nextBooking.practice.name}
+                      {nextBooking.stream?.name ?? "Unknown stream"} · {nextBooking.practice?.name ?? "Unknown practice"}
                     </p>
                     <p className="text-sm text-white/80">
                       {nextBooking.startDate}
@@ -539,9 +601,9 @@ export function UserWorkspacePage({
             >
               <div className="flex flex-wrap justify-between gap-3">
                 <div>
-                  <b>{b.stream.name}</b>
+                  <b>{b.stream?.name ?? "Unknown stream"}</b>
                   <p className="text-sm text-slate-600">
-                    {b.practice.name} · {b.vms.map((v) => v.vmName).join(", ")}
+                    {b.practice?.name ?? "Unknown practice"} · {(b.vms ?? []).map((v) => v.vmName).join(", ") || "No VMs"}
                   </p>
                   <p className="mt-1 text-sm">
                     {b.startDate} to {b.endDate} · {" "}
@@ -766,7 +828,7 @@ export function UserWorkspacePage({
               Cancel this booking?
             </h2>
             <p className="mt-2 text-sm text-slate-600">
-              {cancelTarget.stream.name} · {cancelTarget.startDate} to{" "}
+              {cancelTarget.stream?.name ?? "Unknown stream"} · {cancelTarget.startDate} to{" "}
               {cancelTarget.endDate}
             </p>
             <label className="mt-4 block text-sm font-semibold">
