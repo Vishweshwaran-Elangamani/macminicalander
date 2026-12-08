@@ -116,6 +116,9 @@ function bookingDto(value: any) {
     reason: value.reason,
     status: value.status,
     approvedVmIds: value.approvedVmIds ?? [],
+    sourceConflictRequestId: value.sourceConflictRequestId ?? null,
+    conflictRequestLocked: Boolean(value.sourceConflictRequestId),
+    conflictRequestLockedReason: value.sourceConflictRequestId ? "This interval was assigned through an approved conflict request and cannot be requested again." : null,
     createdAt: value.createdAt,
     updatedAt: value.updatedAt,
   };
@@ -797,83 +800,13 @@ userWorkspaceRouter.get("/dashboard", async (_req, res, next) => {
 userWorkspaceRouter.get("/bookings", async (_req, res, next) => {
   try {
     const user = current(res);
-    const reservations = await ReservationModel.find({
-      bookedByUserId: user.userId,
-      status: { $ne: "REMOVED" },
-    })
-      .sort({ startDate: -1, startTime: 1 })
-      .lean();
-
-    const [practices, streams, purposes, templates] = await Promise.all([
-      PracticeModel.find({
-        practiceId: {
-          $in: [...new Set(reservations.map((item: any) => item.practiceId))],
-        },
-      }).lean(),
-      StreamModel.find({
-        streamId: {
-          $in: [...new Set(reservations.map((item: any) => item.streamId))],
-        },
-      }).lean(),
-      CalendarPurposeModel.find({
-        purposeId: {
-          $in: [...new Set(reservations.map((item: any) => item.purposeId))],
-        },
-      }).lean(),
-      TemplateModel.find({
-        templateId: {
-          $in: [
-            ...new Set(
-              reservations.flatMap(
-                (item: any) => item.approvedVmIds ?? [],
-              ),
-            ),
-          ],
-        },
-      }).lean(),
-    ]);
-
-    const practiceMap = new Map(
-      practices.map((item: any) => [item.practiceId, item]),
-    );
-    const streamMap = new Map(
-      streams.map((item: any) => [item.streamId, item]),
-    );
-    const purposeMap = new Map(
-      purposes.map((item: any) => [item.purposeId, item]),
-    );
-    const templateMap = new Map(
-      templates.map((item: any) => [item.templateId, item]),
-    );
-
     res.json({
-      bookings: reservations.map((reservation: any) => {
-        const practice: any = practiceMap.get(reservation.practiceId);
-        const stream: any = streamMap.get(reservation.streamId);
-        const purpose: any = purposeMap.get(reservation.purposeId);
-        return {
-          ...bookingDto(reservation),
-          practice: {
-            practiceId: reservation.practiceId,
-            name: practice?.name ?? "Unknown Practice",
-          },
-          stream: {
-            streamId: reservation.streamId,
-            name: stream?.name ?? "Unknown Stream",
-          },
-          purpose: purpose?.name ?? "Booking",
-          vms: (reservation.approvedVmIds ?? []).map((templateId: string) => {
-            const template: any = templateMap.get(templateId);
-            return {
-              templateId,
-              vmName:
-                template?.expectedVmName ??
-                template?.displayName ??
-                "Approved VM",
-            };
-          }),
-        };
-      }),
+      bookings: (
+        await ReservationModel.find({
+          bookedByUserId: user.userId,
+          status: { $ne: "REMOVED" },
+        }).sort({ startDate: 1, startTime: 1 })
+      ).map(bookingDto),
     });
   } catch (e) {
     next(e);
@@ -1411,6 +1344,10 @@ userWorkspaceRouter.post("/bookings", async (req, res, next) => {
         });
         return;
       }
+      if (!slot.fullDay && minutes(slot.endTime) - minutes(slot.startTime) < 60) {
+        res.status(422).json({ detail: `Booking duration on ${slot.date} must be at least 1 hour (60 minutes).`, code: "MINIMUM_ONE_HOUR_REQUIRED" });
+        return;
+      }
     }
 
     const monthlyLimit = await enforceMonthlyUserBookingLimit(
@@ -1591,7 +1528,11 @@ userWorkspaceRouter.put("/bookings/:id", async (req, res, next) => {
       res.status(403).json({ detail: "You can book only an assigned Stream." });
       return;
     }
-    const monthlyLimit = await enforceMonthlyUserBookingLimit(
+    if (!fullDay && minutes(endTime) - minutes(startTime) < 60) {
+      res.status(422).json({ detail: "Booking duration must be at least 1 hour (60 minutes).", code: "MINIMUM_ONE_HOUR_REQUIRED" });
+      return;
+    }
+        const monthlyLimit = await enforceMonthlyUserBookingLimit(
       user.userId,
       datesBetween(startDate, endDate),
       id,

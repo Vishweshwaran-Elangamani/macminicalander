@@ -58,6 +58,9 @@ const reservationSchema = new Schema(
     overrideHistory: { type: [Schema.Types.Mixed], default: [] },
     cancelledAt: { type: Date, default: null },
     approvedVmIds: { type: [String], default: [] },
+    sourceConflictRequestId: { type: String, default: null, index: true },
+    conflictGrantedByUserId: { type: String, default: null, index: true },
+    conflictOriginalReservationId: { type: String, default: null },
   },
   { timestamps: true, collection: "reservations" },
 );
