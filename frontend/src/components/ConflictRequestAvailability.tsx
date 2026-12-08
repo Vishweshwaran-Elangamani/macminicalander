@@ -54,8 +54,8 @@ export function ConflictRequestAvailability({
       <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
         <b>Conflict request already created</b>
         <p className="mt-1">
-          {status.request.requestedDate} Â· {status.request.requestedStartTime}{" "}
-          to {status.request.requestedEndTime} Â· {status.request.priorityName}
+          {status.request.requestedDate} · {status.request.requestedStartTime}{" "}
+          to {status.request.requestedEndTime} · {status.request.priorityName}
         </p>
         <p className="mt-1">
           Status: {status.request.status.replaceAll("_", " ")}

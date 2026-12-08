@@ -174,13 +174,13 @@ export function ConflictRequestsPage({ user, admin = false }: Props) {
                     {item.bookingPractice.name} / {item.bookingStream.name}
                   </h2>
                   <p className="text-sm text-slate-600">
-                    {item.requestedDate} Â· {item.requestedStartTime} to{" "}
+                    {item.requestedDate} · {item.requestedStartTime} to{" "}
                     {item.requestedEndTime}
                   </p>
                 </div>
                 <div className="flex gap-2">
                   <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold">
-                    {item.priorityName} Â· {item.priorityScore}
+                    {item.priorityName} · {item.priorityScore}
                   </span>
                   <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold">
                     {item.status.replaceAll("_", " ")}
@@ -210,7 +210,7 @@ export function ConflictRequestsPage({ user, admin = false }: Props) {
                 </p>
               </div>
               <div className="mt-4 rounded bg-slate-50 p-3 text-sm">
-                <b>Effective SLA:</b> {item.effectiveResponseMinutes} minutes Â·{" "}
+                <b>Effective SLA:</b> {item.effectiveResponseMinutes} minutes ·{" "}
                 <b>Escalates:</b> {new Date(item.escalateAt).toLocaleString()}
                 <br />
                 <b>Ends:</b> {new Date(item.expiresAt).toLocaleString()}

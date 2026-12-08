@@ -49,6 +49,31 @@ type ApprovedVm = {
   fabric_name: string;
 };
 
+type ApprovedVmApiRecord = {
+  template_id?: string;
+  templateId?: string;
+  approvedVmId?: string;
+  practice_id?: string;
+  practiceId?: string;
+  fabric_id?: string;
+  fabricId?: string;
+  streamId?: string;
+  display_name?: string;
+  displayName?: string;
+  vm_system_name?: string;
+  expected_vm_name?: string;
+  expectedVmName?: string;
+  configuration_folder?: string;
+  terraform_folder?: string;
+  terraformFolder?: string;
+  state_file?: string | null;
+  terraform_state_path?: string | null;
+  terraformStatePath?: string | null;
+  enabled?: boolean | number;
+  practice_name?: string;
+  fabric_name?: string;
+};
+
 type FolderRoot = {
   name: string;
   path: string;
@@ -116,7 +141,7 @@ function FolderTree({
         title={node.path}
       >
         <span aria-hidden="true">
-          {node.type === "directory" ? "ðŸ“" : "ðŸ“„"}
+          {node.type === "directory" ? "📁" : "📄"}
         </span>
         <span className="min-w-0 flex-1 truncate font-mono">{node.name}</span>
         {!node.readable && <span className="font-bold">Not readable</span>}
@@ -152,7 +177,7 @@ type ApiResponse = {
   detail?: string | string[];
   practices?: Practice[];
   fabrics?: Fabric[];
-  approvedVms?: ApprovedVm[];
+  approvedVms?: ApprovedVmApiRecord[];
   roots?: FolderRoot[];
   configurationFolder?: string;
   stateFile?: string | null;
@@ -309,82 +334,51 @@ export function ApprovedVmsPage() {
       );
       const normalizedApprovedVms: ApprovedVm[] = (
         vmData.approvedVms || []
-      ).map((vm: Record<string, unknown>) => {
+      ).map((vm) => {
         const templateId = String(
-          vm.template_id ??
-            vm.templateId ??
-            vm.approvedVmId ??
-            "",
+          vm.template_id ?? vm.templateId ?? vm.approvedVmId ?? "",
         );
-       
         const practiceIdValue = String(
-          vm.practice_id ??
-            vm.practiceId ??
-            "",
+          vm.practice_id ?? vm.practiceId ?? "",
         );
-       
         const fabricIdValue = String(
-          vm.fabric_id ??
-            vm.fabricId ??
-            vm.streamId ??
-            "",
+          vm.fabric_id ?? vm.fabricId ?? vm.streamId ?? "",
         );
-       
         const configurationFolder = String(
           vm.configuration_folder ??
             vm.terraform_folder ??
             vm.terraformFolder ??
             "",
         );
-       
-        const configurationFolderName =
-          configurationFolder
-            .split("/")
-            .filter(Boolean)
-            .at(-1) ?? "Configuration folder";
-       
-        const stateFileValue =
-          vm.state_file ??
-          vm.terraform_state_path ??
-          vm.terraformStatePath ??
-          null;
-       
+        const folderName =
+          configurationFolder.split("/").filter(Boolean).at(-1) ??
+          "Configuration folder";
+
         return {
           template_id: templateId,
           practice_id: practiceIdValue,
           fabric_id: fabricIdValue,
-       
           display_name: String(
-            vm.display_name ??
-              vm.displayName ??
-              configurationFolderName,
+            vm.display_name ?? vm.displayName ?? folderName,
           ),
-       
           vm_system_name: String(
             vm.vm_system_name ??
               vm.expected_vm_name ??
               vm.expectedVmName ??
               "",
           ),
-       
           configuration_folder: configurationFolder,
-       
           state_file:
-            typeof stateFileValue === "string"
-              ? stateFileValue
-              : null,
-       
-          enabled:
-            vm.enabled === true || vm.enabled === 1
-              ? 1
-              : 0,
-       
+            vm.state_file ??
+            vm.terraform_state_path ??
+            vm.terraformStatePath ??
+            null,
+          enabled: vm.enabled === true || vm.enabled === 1 ? 1 : 0,
           practice_name: String(
             vm.practice_name ??
               practiceLookup.get(practiceIdValue) ??
               "Unknown practice",
           ),
-       
           fabric_name: String(
             vm.fabric_name ??
               fabricLookup.get(fabricIdValue) ??
@@ -392,7 +386,6 @@ export function ApprovedVmsPage() {
           ),
         };
       });
-       
       setApprovedVms(normalizedApprovedVms);
     } catch (requestError) {
       setError(
@@ -994,7 +987,7 @@ export function ApprovedVmsPage() {
 
                           <p className="mt-1 text-sm text-slate-600">
                             {vm.practice_name}
-                            {" Ã¢â‚¬Â¢ "}
+                            {" • "}
                             {vm.fabric_name}
                           </p>
 

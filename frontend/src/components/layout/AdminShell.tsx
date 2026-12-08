@@ -1,3 +1,4 @@
+import { SidebarMiniCalendar } from "../admin/SidebarMiniCalendar";
 import { ConsoleFrame, SidebarFooter, navButtonClass } from "./ConsoleFrame";
 import {
   Activity,
@@ -129,6 +130,7 @@ export function AdminShell({
   return (
     <ConsoleFrame
       root="Admin"
+      showHeading={activePage !== "calendar" && activePage !== "dashboard"}
       title={title}
       description={description}
       headerRight={
@@ -172,6 +174,10 @@ export function AdminShell({
                     <Icon className="h-5 w-5 shrink-0" />
                     {!collapsed && item.label}
                   </button>
+
+                  {item.id === 'calendar' && activePage === 'calendar' && !collapsed && (
+                    <SidebarMiniCalendar />
+                  )}
                 </Fragment>
               )
             })}

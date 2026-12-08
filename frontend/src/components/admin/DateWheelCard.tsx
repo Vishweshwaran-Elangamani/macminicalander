@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp, ChevronsUpDown, Plus } from "lucide-react";
-import { streamColour } from "./streamColours";
+import { streamColour, useStreamColours } from "./streamColours";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 type CalendarBooking = {
@@ -44,6 +44,7 @@ function chipLabel(practice?: string | null, stream?: string | null) {
 }
 
 export function DateWheelCard({ onOpenCalendar }: Props) {
+  useStreamColours();
   const today = useMemo(() => new Date(), []);
   const year = today.getFullYear();
   const month = today.getMonth() + 1;

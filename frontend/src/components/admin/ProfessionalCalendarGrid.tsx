@@ -1,4 +1,4 @@
-import { streamColour } from "./streamColours";
+import { streamCard } from "./streamColours";
 import {
   CalendarRange,
   Check,
@@ -40,7 +40,7 @@ export type CalendarGridBooking = {
   };
 };
 
-function gridStreamName(booking: CalendarGridBooking) {
+export function gridStreamName(booking: CalendarGridBooking) {
   return (
     safeStreamName(booking)?.trim() ||
     booking.streamName?.trim() ||
@@ -48,7 +48,7 @@ function gridStreamName(booking: CalendarGridBooking) {
   );
 }
 
-function gridPracticeName(booking: CalendarGridBooking) {
+export function gridPracticeName(booking: CalendarGridBooking) {
   return (
     safePracticeName(booking)?.trim() ||
     booking.practiceName?.trim() ||
@@ -582,7 +582,7 @@ export function ProfessionalCalendarGrid({
       {phase !== "idle" && (
         <div
           id="calendar-range-controls"
-          className="m-4 rounded-xl border border-blue-300 bg-blue-50 p-4 shadow-sm"
+          className="m-2 bg-white p-2"
         >
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-start gap-3">
@@ -649,17 +649,17 @@ export function ProfessionalCalendarGrid({
 
       <div className="overflow-x-auto">
         <div className="min-w-[840px]">
-          <div className="grid grid-cols-7 border-l border-t border-slate-300">
+          <div className="grid grid-cols-7 gap-2.5 p-4">
             {WEEKDAYS.map((weekday) => (
               <div
                 key={weekday}
-                className="border-b border-r border-slate-300 bg-slate-100 px-3 py-3 text-center"
+                className="rounded-2xl border border-[#e6e2f6] bg-[#f6f4fd] px-3 py-2.5 text-center"
               >
-                <span className="hidden text-xs font-bold uppercase tracking-wide text-slate-600 sm:inline">
+                <span className="hidden text-xs font-extrabold uppercase tracking-wider text-brand-navy sm:inline">
                   {weekday}
                 </span>
 
-                <span className="text-xs font-bold uppercase tracking-wide text-slate-600 sm:hidden">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-brand-navy sm:hidden">
                   {weekday.slice(0, 3)}
                 </span>
               </div>
@@ -779,34 +779,28 @@ export function ProfessionalCalendarGrid({
                   : "Available";
 
               const cellClass = [
-                "relative min-h-36 border-b border-r border-slate-300 p-2 text-left align-top transition-colors duration-150",
+                "relative min-h-36 rounded-3xl border border-[#e6e2f6] bg-white p-2.5 text-left align-top",
+                "shadow-[0_8px_20px_-12px_rgba(45,27,143,.4)] transition duration-200",
                 isSelectable
-                  ? "cursor-pointer " + "hover:!bg-blue-50"
-                  : "cursor-not-allowed " + "text-slate-400",
+                  ? "cursor-pointer hover:-translate-y-1 hover:!bg-white hover:shadow-[0_18px_32px_-14px_rgba(45,27,143,.5)]"
+                  : "cursor-not-allowed text-slate-400",
                 !isInsideDisplayedBookingWindow
-                  ? "!bg-slate-200 opacity-55"
+                  ? "!bg-[#f4f3f9] opacity-70 !shadow-none"
                   : "",
                 isPast && isCurrentMonth
-                  ? "!bg-slate-200 opacity-60"
+                  ? "!bg-[#f4f3f9] opacity-75 !shadow-none"
                   : "",
-                isSelectable && !isInRange
-                  ? "!bg-emerald-50/30"
+                hasFullDayBooking && isInsideDisplayedBookingWindow && !(isPast && isCurrentMonth)
+                  ? "!bg-rose-50 !border-rose-200"
                   : "",
                 isInRange
-                  ? "!bg-blue-100 " +
-                    "shadow-[inset_0_2px_0_rgba(37,99,235,0.22),inset_0_-2px_0_rgba(37,99,235,0.22)]"
+                  ? "!bg-[#ebe5ff] ring-2 ring-inset ring-brand-purple/40"
                   : "",
                 isStart && isSelectable
-                  ? "!bg-blue-200 " +
-                    "z-[1] ring-2 " +
-                    "ring-inset " +
-                    "ring-blue-700"
+                  ? "!bg-[#ddd3ff] z-[1] ring-2 ring-inset ring-brand-purple"
                   : "",
                 isEnd && !isStart && isSelectable
-                  ? "!bg-blue-200 " +
-                    "z-[1] ring-2 " +
-                    "ring-inset " +
-                    "ring-blue-700"
+                  ? "!bg-[#ddd3ff] z-[1] ring-2 ring-inset ring-brand-purple"
                   : "",
               ]
                 .filter(Boolean)
@@ -854,26 +848,31 @@ export function ProfessionalCalendarGrid({
                   <div className="flex items-center justify-between">
                     <span
                       className={[
-                        "inline-flex h-7 min-w-7 items-center justify-center rounded-full px-1 text-sm font-bold",
+                        "inline-flex h-8 min-w-8 items-center justify-center rounded-full px-1 text-sm font-extrabold",
                         isToday && isCurrentMonth
-                          ? "bg-blue-700 " + "text-white"
+                          ? "text-white shadow-md"
                           : "",
                         isInsideDisplayedBookingWindow
                           ? "text-slate-950"
                           : "text-slate-400",
                       ].join(" ")}
-                    >
+                    
+                      style={
+                        isToday && isCurrentMonth
+                          ? { backgroundImage: "linear-gradient(135deg,#1d1470,#6d4aff)" }
+                          : undefined
+                      }>
                       {day.getDate()}
                     </span>
 
                     {isPast && isCurrentMonth && (
-                      <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[9px] font-bold uppercase text-slate-500">
+                      <span className="rounded-full bg-white/80 px-2 py-0.5 text-[9px] font-bold uppercase text-slate-500">
                         Past
                       </span>
                     )}
 
                     {!isCurrentMonth && (
-                      <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[9px] font-bold uppercase text-slate-500">
+                      <span className="rounded-full bg-white/80 px-2 py-0.5 text-[9px] font-bold uppercase text-slate-500">
                         {day.toLocaleString(undefined, {
                           month: "short",
                         })}
@@ -884,16 +883,12 @@ export function ProfessionalCalendarGrid({
                   {isSelectable && (
                     <div
                       className={[
-                        "mt-2 rounded-md border px-2 py-1.5 text-xs font-bold",
+                        "mt-2 rounded-2xl px-2.5 py-1.5 text-[11px] font-bold",
                         hasFullDayBooking
-                          ? "border-red-300 " + "bg-red-50 " + "text-red-800"
+                          ? "bg-rose-50 text-rose-700 ring-1 ring-rose-200"
                           : timedBookings.length > 0
-                            ? "border-amber-300 " +
-                              "bg-amber-50 " +
-                              "text-amber-800"
-                            : "border-emerald-300 " +
-                              "bg-emerald-50 " +
-                              "text-emerald-800",
+                            ? "bg-amber-50 text-amber-800 ring-1 ring-amber-200"
+                            : "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200",
                       ].join(" ")}
                     >
                       <span className="block">
@@ -920,12 +915,11 @@ export function ProfessionalCalendarGrid({
 
                           onBookingOpen(booking, date);
                         }}
-                        className="block w-full rounded border border-l-4 px-2 py-1.5 text-left text-xs shadow-sm transition hover:brightness-95"
+                        className="block w-full rounded-2xl px-3 py-2 text-left text-xs shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md"
                         style={{
-                          backgroundColor: streamColour(gridStreamName(booking)).bg,
-                          borderColor: streamColour(gridStreamName(booking)).border,
-                          borderLeftColor: streamColour(gridStreamName(booking)).dot,
-                          color: streamColour(gridStreamName(booking)).text,
+                          backgroundColor: streamCard(gridStreamName(booking)).bg,
+                          color: streamCard(gridStreamName(booking)).text,
+                          borderLeft: `4px solid ${streamCard(gridStreamName(booking)).accent}`,
                         }}
                       >
                         <span className="block truncate text-sm font-bold">
@@ -941,7 +935,7 @@ export function ProfessionalCalendarGrid({
                         </span>
 
                         {!["CONFIRMED", "ADMIN_BOOKING", "COMPLETED"].includes(booking.status) && (
-                          <span className="mt-1 inline-flex rounded-md bg-white/80 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-700">
+                          <span className="mt-1 inline-flex rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-slate-800">
                             {booking.status.replace(/_/g, " ")}
                           </span>
                         )}
@@ -949,11 +943,11 @@ export function ProfessionalCalendarGrid({
                         {booking.fullDay ||
                         (booking.startTime === "00:00" &&
                           booking.endTime === "23:59") ? (
-                          <span className="mt-1 inline-flex rounded-md bg-red-100 px-2 py-0.5 text-[10px] font-bold text-red-800">
-                            Full day occupied
+                          <span className="mt-1 inline-flex rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold">
+                            Full day
                           </span>
                         ) : booking.startTime ? (
-                          <span className="mt-1 inline-flex rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                          <span className="mt-1 inline-flex rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold">
                             {booking.startTime}
                             {" to "}
                             {booking.endTime}
@@ -967,7 +961,7 @@ export function ProfessionalCalendarGrid({
                           booking.createdBy?.role?.toUpperCase() ===
                             "SUPERADMIN" ||
                           gridStreamName(booking) === "All Streams") && (
-                          <span className="mt-1 inline-flex rounded-md border border-blue-300 bg-blue-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-blue-900">
+                          <span className="mt-1 ml-1 inline-flex rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide">
                             {booking.status === "REMOVED_BLOCKED"
                               ? "Admin occupied · blocked"
                               : "Admin occupied"}
@@ -975,7 +969,7 @@ export function ProfessionalCalendarGrid({
                         )}
 
                         {booking.createdBy?.fullName && (
-                          <span className="mt-1 block truncate text-[10px] text-slate-500">
+                          <span className="mt-1 block truncate text-[10px] opacity-70">
                             Booked by {booking.createdBy.fullName}
                           </span>
                         )}
@@ -991,7 +985,7 @@ export function ProfessionalCalendarGrid({
                           toggleExpandedDate(date);
                         }}
                         aria-expanded={isExpanded}
-                        className="flex w-full items-center justify-between rounded-md bg-blue-50 px-2 py-1.5 text-left text-xs font-bold text-blue-700 transition hover:bg-blue-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        className="flex w-full items-center justify-between rounded-full bg-white/80 px-3 py-1.5 text-left text-xs font-bold text-brand-purple transition hover:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                       >
                         <span>
                           {isExpanded
@@ -1163,3 +1157,4 @@ export function ProfessionalCalendarGrid({
     </section>
   );
 }
+

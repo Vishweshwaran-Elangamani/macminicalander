@@ -2,14 +2,26 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Ban,
   Copy,
+  ChevronLeft,
+  ChevronRight,
   Edit3,
   Eye,
   KeyRound,
   Plus,
   RotateCcw,
   Trash2,
+  Users,
   X,
 } from "lucide-react";
+
+import {
+  BuildingIcon,
+  MoreIcon,
+  SearchIcon,
+  UserCheckIcon,
+  UserXIcon,
+} from "../components/ui/MiniIcons";
+import { streamColour, streamGradient, useStreamColours } from "../components/admin/streamColours";
 
 import {
   AdminPageTabs,
@@ -320,7 +332,69 @@ function assignmentBadgeClass(level: AssignmentLevel | null) {
   return "bg-slate-100 text-slate-700";
 }
 
+const AVATAR_GRADIENTS = [
+  "linear-gradient(135deg,#4f2fe0,#a855f7)",
+  "linear-gradient(135deg,#be185d,#f472b6)",
+  "linear-gradient(135deg,#0369a1,#22d3ee)",
+  "linear-gradient(135deg,#047857,#34d399)",
+  "linear-gradient(135deg,#c2410c,#fbbf24)",
+];
+
+function avatarGradient(name: string) {
+  let hash = 0;
+  for (const ch of name) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  return AVATAR_GRADIENTS[hash % AVATAR_GRADIENTS.length];
+}
+
+function Avatar({ name, size = 36 }: { name: string; size?: number }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="flex shrink-0 items-center justify-center rounded-full font-extrabold text-white shadow-md"
+      style={{
+        width: size,
+        height: size,
+        fontSize: size * 0.42,
+        backgroundImage: avatarGradient(name),
+      }}
+    >
+      {(name.trim()[0] || "?").toUpperCase()}
+    </span>
+  );
+}
+
+function isRelevantz(user: UserRecord) {
+  return user.email.toLowerCase().endsWith("@relevantz.com");
+}
+
+function StatusDot({ status }: { status: string }) {
+  const active = status === "ACTIVE";
+  return (
+    <span className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
+      <span
+        className={`h-2.5 w-2.5 rounded-full ${active ? "bg-emerald-500" : "bg-slate-400"}`}
+      />
+      {active ? "Active" : status.charAt(0) + status.slice(1).toLowerCase()}
+    </span>
+  );
+}
+
+function StreamChip({ name }: { name: string }) {
+  const c = streamColour(name);
+  return (
+    <span
+      className="inline-flex max-w-[9rem] items-center truncate rounded-full border px-2.5 py-1 text-xs font-bold"
+      style={{ backgroundColor: c.bg, borderColor: c.border, color: c.text }}
+    >
+      {name}
+    </span>
+  );
+}
+
+type UserFilter = "all" | "active" | "inactive" | "relevantz";
+
 export function AdminUsersPage() {
+  useStreamColours();
   const [activePageTab, setActivePageTab] = useState<AdminPageTab>("records");
 
   const [users, setUsers] = useState<UserRecord[]>([]);
@@ -343,6 +417,15 @@ export function AdminUsersPage() {
   const [temporaryPassword, setTemporaryPassword] = useState("");
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  const [userFilter, setUserFilter] = useState<UserFilter>("all");
+  const [searchText, setSearchText] = useState("");
+  const [practiceFilter, setPracticeFilter] = useState("");
+  const [streamFilter, setStreamFilter] = useState("");
+  const [pageSize, setPageSize] = useState(7);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [panelId, setPanelId] = useState("");
+  const [menuId, setMenuId] = useState("");
 
   const load = useCallback(async () => {
     const [usersResponse, optionsResponse, templatesResponse] =
@@ -716,6 +799,66 @@ export function AdminUsersPage() {
     }
   }
 
+  const counts = useMemo(
+    () => ({
+      all: users.length,
+      active: users.filter((user) => user.status === "ACTIVE").length,
+      inactive: users.filter((user) => user.status !== "ACTIVE").length,
+      relevantz: users.filter(isRelevantz).length,
+    }),
+    [users],
+  );
+
+  const filteredUsers = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+    return users
+      .filter((user) => {
+        if (userFilter === "active") return user.status === "ACTIVE";
+        if (userFilter === "inactive") return user.status !== "ACTIVE";
+        if (userFilter === "relevantz") return isRelevantz(user);
+        return true;
+      })
+      .filter(
+        (user) =>
+          !practiceFilter ||
+          user.practices.some((item) => item.practiceId === practiceFilter) ||
+          user.streams.some((item) => item.practiceId === practiceFilter),
+      )
+      .filter(
+        (user) =>
+          !streamFilter ||
+          user.streams.some((item) => item.streamId === streamFilter),
+      )
+      .filter(
+        (user) =>
+          !q ||
+          user.fullName.toLowerCase().includes(q) ||
+          user.email.toLowerCase().includes(q),
+      )
+      .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
+  }, [users, userFilter, practiceFilter, streamFilter, searchText]);
+
+  const pageCount = Math.max(1, Math.ceil(filteredUsers.length / pageSize));
+  const safePage = Math.min(pageIndex, pageCount - 1);
+  const pagedUsers = filteredUsers.slice(
+    safePage * pageSize,
+    safePage * pageSize + pageSize,
+  );
+  const panelUser = users.find((user) => user.userId === panelId) ?? null;
+  const filterStreams = options
+    .filter((option) => !practiceFilter || option.practiceId === practiceFilter)
+    .flatMap((option) => option.streams);
+  const filtersActive =
+    userFilter !== "all" || searchText || practiceFilter || streamFilter;
+
+  function resetFilters() {
+    setUserFilter("all");
+    setSearchText("");
+    setPracticeFilter("");
+    setStreamFilter("");
+    setPageIndex(0);
+  }
+
   return (
     <>
       <AdminPageTabs
@@ -726,10 +869,10 @@ export function AdminUsersPage() {
         {activePageTab === "page-log" ? (
           <PageLog pageKey="users" />
         ) : (
-          <section className="rounded-xl border bg-white">
-            <div className="flex items-center justify-between border-b p-5">
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-lg font-bold">Users</h2>
+                <h2 className="text-2xl font-extrabold text-brand-navy">Users</h2>
                 <p className="text-sm text-slate-600">
                   Assign each User to explicit Practices and Streams.
                 </p>
@@ -738,113 +881,458 @@ export function AdminUsersPage() {
               <button
                 type="button"
                 onClick={() => openDialog("create")}
-                className="flex gap-2 rounded-lg bg-blue-700 px-4 py-2 font-bold text-white"
+                className="flex items-center gap-2 rounded-xl bg-blue-700 px-5 py-2.5 font-bold text-white"
               >
-                <Plus />
-                Create User
+                <Plus className="h-5 w-5" />
+                Create user
               </button>
             </div>
 
             {message && !mode && (
-              <p className="m-5 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+              <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
                 {message}
               </p>
             )}
 
-            <div className="divide-y">
-              {users.map((user) => (
-                <div
-                  key={user.userId}
-                  className="flex items-center justify-between gap-4 p-5"
-                >
-                  <div className="min-w-0">
-                    <b>{user.fullName}</b>
-
-                    <p className="text-sm">{user.email}</p>
-
-                    <div
-                      data-user-card-timestamps="true"
-                      className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-500"
+            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+              {([
+                ["all", "Total users", counts.all, Users, "#6d4aff"],
+                ["active", "Active users", counts.active, UserCheckIcon, "#10b981"],
+                ["inactive", "Inactive users", counts.inactive, UserXIcon, "#64748b"],
+                ["relevantz", "Relevantz users", counts.relevantz, BuildingIcon, "#ec3c8f"],
+              ] as const).map(([id, label, value, Icon, colour]) => {
+                const selected = userFilter === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => {
+                      setUserFilter(id);
+                      setPageIndex(0);
+                    }}
+                    className={`rounded-3xl border p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg ${
+                      selected ? "border-transparent text-white" : "border-white bg-white text-brand-navy"
+                    }`}
+                    style={
+                      selected
+                        ? {
+                            backgroundImage: "linear-gradient(135deg,#1d1470,#6d4aff 60%,#c026d3)",
+                            boxShadow: "0 18px 34px -16px rgba(45,27,143,.7)",
+                          }
+                        : undefined
+                    }
+                  >
+                    <span
+                      className="flex h-10 w-10 items-center justify-center rounded-2xl text-white"
+                      style={{ backgroundColor: selected ? "rgba(255,255,255,.22)" : colour }}
                     >
-                      <span>
-                        <b className="text-slate-700">Created At:</b>{" "}
-                        {formatUserDateTime(user.createdAt)}
-                      </span>
+                      <Icon className="h-5 w-5" />
+                    </span>
+                    <p className="mt-3 text-sm font-semibold opacity-80">{label}</p>
+                    <p className="text-4xl font-extrabold leading-tight">{value}</p>
+                  </button>
+                );
+              })}
+            </div>
 
-                      <span>
-                        <b className="text-slate-700">Updated At:</b>{" "}
-                        {formatUserDateTime(user.updatedAt)}
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="relative min-w-[14rem] flex-1">
+                <SearchIcon className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="search"
+                  value={searchText}
+                  onChange={(event) => {
+                    setSearchText(event.target.value);
+                    setPageIndex(0);
+                  }}
+                  placeholder="Search name or email"
+                  aria-label="Search users"
+                  className="h-11 w-full rounded-xl border bg-white pl-12 pr-4 text-sm"
+                />
+              </label>
+              <select
+                aria-label="Filter by practice"
+                value={practiceFilter}
+                onChange={(event) => {
+                  setPracticeFilter(event.target.value);
+                  setStreamFilter("");
+                  setPageIndex(0);
+                }}
+                className="h-11 rounded-xl border bg-white px-3 text-sm"
+              >
+                <option value="">All practices</option>
+                {options.map((option) => (
+                  <option key={option.practiceId} value={option.practiceId}>
+                    {option.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Filter by stream"
+                value={streamFilter}
+                onChange={(event) => {
+                  setStreamFilter(event.target.value);
+                  setPageIndex(0);
+                }}
+                className="h-11 rounded-xl border bg-white px-3 text-sm"
+              >
+                <option value="">All streams</option>
+                {filterStreams.map((item) => (
+                  <option key={item.streamId} value={item.streamId}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+              {filtersActive && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="flex h-11 items-center gap-2 rounded-xl px-3 text-sm font-bold text-brand-purple"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  Reset filters
+                </button>
+              )}
+            </div>
+
+            <div className="grid items-start gap-5 lg:grid-cols-[1fr_22rem]">
+              <section className="rounded-3xl border border-white bg-white shadow-[0_18px_40px_-24px_rgba(45,27,143,.45)]">
+                <header className="flex items-center gap-3 px-5 pt-5">
+                  <h3 className="text-lg font-extrabold text-brand-navy">User directory</h3>
+                  <span className="text-sm text-slate-500">{filteredUsers.length} users</span>
+                </header>
+
+                <div className="mt-4 hidden grid-cols-[1.4fr_1.3fr_7rem_8rem] gap-3 bg-[#f4f1ff] px-5 py-2.5 text-xs font-extrabold uppercase tracking-wide text-slate-500 md:grid">
+                  <span>User</span>
+                  <span>Practice / Stream</span>
+                  <span>Status</span>
+                  <span className="text-right">Actions</span>
+                </div>
+
+                {pagedUsers.length === 0 && (
+                  <p className="p-8 text-center text-sm text-slate-600">
+                    No users match these filters.{" "}
+                    <button type="button" onClick={resetFilters} className="font-bold text-brand-purple underline">
+                      Reset filters
+                    </button>
+                  </p>
+                )}
+
+                <div className="divide-y divide-slate-100">
+                  {pagedUsers.map((user) => {
+                    const selected = user.userId === panelId;
+                    const practiceNames = Array.from(
+                      new Set([
+                        ...user.practices.map((item) => item.name),
+                        ...user.streams.map((item) => item.practiceName),
+                      ]),
+                    );
+                    return (
+                      <div
+                        key={user.userId}
+                        onClick={() => setPanelId(user.userId)}
+                        className={`relative grid cursor-pointer items-center gap-3 px-5 py-3 transition md:grid-cols-[1.4fr_1.3fr_7rem_8rem] ${
+                          selected ? "bg-[#fbeafa]" : "hover:bg-[#f8f6ff]"
+                        }`}
+                      >
+                        {selected && (
+                          <span className="absolute inset-y-2 left-0 w-1 rounded-r-full bg-gradient-to-b from-brand-purple to-[#ec3c8f]" />
+                        )}
+                        <div className="flex min-w-0 items-center gap-3">
+                          <Avatar name={user.fullName} />
+                          <div className="min-w-0">
+                            <p className="truncate font-bold text-brand-navy">{user.fullName}</p>
+                            <p className="truncate text-xs text-slate-500">{user.email}</p>
+                          </div>
+                        </div>
+
+                        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                          <span className="text-xs font-semibold text-slate-600">
+                            {practiceNames[0] ?? "No practice"}
+                          </span>
+                          {user.streams.slice(0, 1).map((item) => (
+                            <StreamChip key={item.streamId} name={item.name} />
+                          ))}
+                          {user.streams.length > 1 && (
+                            <span className="rounded-full bg-[#fbeafa] px-2 py-1 text-xs font-bold text-[#9d174d]">
+                              +{user.streams.length - 1}
+                            </span>
+                          )}
+                        </div>
+
+                        <StatusDot status={user.status} />
+
+                        <div className="flex items-center justify-end gap-1" onClick={(event) => event.stopPropagation()}>
+                          <button
+                            type="button"
+                            title="View details"
+                            aria-label="View details"
+                            onClick={() => setPanelId(user.userId)}
+                            className="rounded-full p-2 text-slate-600 hover:bg-white hover:shadow"
+                          >
+                            <Eye className="h-5 w-5" />
+                          </button>
+                          <button
+                            type="button"
+                            title="Edit User"
+                            aria-label="Edit user"
+                            onClick={() => openDialog("edit", user)}
+                            className="rounded-full p-2 text-slate-600 hover:bg-white hover:shadow"
+                          >
+                            <Edit3 className="h-5 w-5" />
+                          </button>
+                          <div className="relative">
+                            <button
+                              type="button"
+                              title="More"
+                              aria-label="More actions"
+                              aria-expanded={menuId === user.userId}
+                              onClick={() => setMenuId(menuId === user.userId ? "" : user.userId)}
+                              className="rounded-full p-2 text-slate-600 hover:bg-white hover:shadow"
+                            >
+                              <MoreIcon className="h-5 w-5" />
+                            </button>
+                            {menuId === user.userId && (
+                              <>
+                                <div className="fixed inset-0 z-30" onClick={() => setMenuId("")} />
+                                <div className="absolute right-0 z-40 mt-1 w-48 overflow-hidden rounded-2xl border bg-white py-1 text-sm shadow-xl">
+                                  <button
+                                    type="button"
+                                    className="flex w-full items-center gap-2 px-4 py-2.5 text-left font-semibold hover:bg-slate-50"
+                                    onClick={() => {
+                                      setMenuId("");
+                                      openDialog("reset", user);
+                                    }}
+                                  >
+                                    <KeyRound className="h-4 w-4" /> Reset password
+                                  </button>
+                                  {user.status === "ACTIVE" && (
+                                    <button
+                                      type="button"
+                                      className="flex w-full items-center gap-2 px-4 py-2.5 text-left font-semibold hover:bg-slate-50"
+                                      onClick={() => {
+                                        setMenuId("");
+                                        openDialog("disable", user);
+                                      }}
+                                    >
+                                      <Ban className="h-4 w-4" /> Disable user
+                                    </button>
+                                  )}
+                                  {user.status === "DISABLED" && (
+                                    <button
+                                      type="button"
+                                      className="flex w-full items-center gap-2 px-4 py-2.5 text-left font-semibold hover:bg-slate-50"
+                                      onClick={() => {
+                                        setMenuId("");
+                                        openDialog("reactivate", user);
+                                      }}
+                                    >
+                                      <RotateCcw className="h-4 w-4" /> Reactivate user
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className="flex w-full items-center gap-2 px-4 py-2.5 text-left font-semibold text-red-700 hover:bg-red-50"
+                                    onClick={() => {
+                                      setMenuId("");
+                                      openDialog("delete", user);
+                                    }}
+                                  >
+                                    <Trash2 className="h-4 w-4" /> Delete user
+                                  </button>
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-4 text-sm text-slate-600">
+                  <span>
+                    Showing {filteredUsers.length === 0 ? 0 : safePage * pageSize + 1}–
+                    {Math.min(filteredUsers.length, safePage * pageSize + pageSize)} of {filteredUsers.length}
+                  </span>
+                  <div className="flex items-center gap-3">
+                    <label className="flex items-center gap-2">
+                      Rows per page
+                      <select
+                        value={pageSize}
+                        onChange={(event) => {
+                          setPageSize(Number(event.target.value));
+                          setPageIndex(0);
+                        }}
+                        className="h-9 rounded-lg border bg-white px-2"
+                      >
+                        {[7, 10, 25, 50].map((n) => (
+                          <option key={n} value={n}>{n}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        aria-label="Previous page"
+                        disabled={safePage === 0}
+                        onClick={() => setPageIndex(safePage - 1)}
+                        className="flex h-9 w-9 items-center justify-center rounded-lg border bg-white disabled:opacity-40"
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                      </button>
+                      {Array.from({ length: pageCount }, (_, i) => i)
+                        .filter((i) => Math.abs(i - safePage) <= 1 || i === 0 || i === pageCount - 1)
+                        .map((i, index, list) => (
+                          <span key={i} className="flex items-center gap-1">
+                            {index > 0 && i - list[index - 1] > 1 && <span>…</span>}
+                            <button
+                              type="button"
+                              aria-current={i === safePage ? "page" : undefined}
+                              onClick={() => setPageIndex(i)}
+                              className={`h-9 min-w-9 rounded-lg border px-2 font-bold ${
+                                i === safePage ? "border-transparent text-white" : "bg-white"
+                              }`}
+                              style={i === safePage ? { backgroundImage: "linear-gradient(135deg,#6d4aff,#c026d3)" } : undefined}
+                            >
+                              {i + 1}
+                            </button>
+                          </span>
+                        ))}
+                      <button
+                        type="button"
+                        aria-label="Next page"
+                        disabled={safePage >= pageCount - 1}
+                        onClick={() => setPageIndex(safePage + 1)}
+                        className="flex h-9 w-9 items-center justify-center rounded-lg border bg-white disabled:opacity-40"
+                      >
+                        <ChevronRight className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                </footer>
+              </section>
+
+              {panelUser ? (
+                <aside className="fixed inset-y-0 right-0 z-40 w-full max-w-sm overflow-y-auto bg-white p-6 shadow-2xl lg:static lg:z-auto lg:max-w-none lg:rounded-3xl lg:border lg:border-white lg:shadow-[0_18px_40px_-24px_rgba(45,27,143,.45)]">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-lg font-extrabold text-brand-navy">User details</h3>
+                    <button
+                      type="button"
+                      aria-label="Close details"
+                      onClick={() => setPanelId("")}
+                      className="rounded-full p-1.5 hover:bg-slate-100"
+                    >
+                      <X className="h-5 w-5" />
+                    </button>
+                  </div>
+
+                  <div className="mt-5 flex items-center gap-4">
+                    <Avatar name={panelUser.fullName} size={56} />
+                    <div className="min-w-0">
+                      <p className="truncate text-xl font-extrabold text-brand-navy">{panelUser.fullName}</p>
+                      <span
+                        className={`mt-1 inline-flex rounded-full px-3 py-0.5 text-xs font-bold ${
+                          panelUser.status === "ACTIVE" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"
+                        }`}
+                      >
+                        {panelUser.status === "ACTIVE" ? "Active" : panelUser.status}
                       </span>
                     </div>
-
-                    <p className="mt-2 text-xs text-blue-700">
-                      {user.streams
-                        .map(
-                          (stream) => `${stream.practiceName} / ${stream.name} · ${assignmentLabel(stream.assignmentLevel)}`,
-                        )
-                        .join(", ") || "No Stream assigned"}
-                    </p>
                   </div>
-
-                  <div className="flex items-center gap-2">
-                    <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold">
-                      {user.status}
+                  <p className="mt-3 break-all text-sm text-slate-600">{panelUser.email}</p>
+                  {isRelevantz(panelUser) && (
+                    <span className="mt-3 inline-flex items-center gap-2 rounded-full bg-[#fbeafa] px-3 py-1 text-xs font-bold text-[#9d174d]">
+                      <BuildingIcon className="h-4 w-4" /> Relevantz
                     </span>
+                  )}
 
+                  <dl className="mt-5 space-y-4 text-sm">
+                    <div>
+                      <dt className="text-xs font-semibold text-slate-500">Practice</dt>
+                      <dd className="font-bold text-brand-navy">
+                        {Array.from(
+                          new Set([
+                            ...panelUser.practices.map((item) => item.name),
+                            ...panelUser.streams.map((item) => item.practiceName),
+                          ]),
+                        ).join(", ") || "No practice"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs font-semibold text-slate-500">Assigned streams</dt>
+                      <dd className="mt-1.5 flex flex-wrap gap-2">
+                        {panelUser.streams.length === 0 && <span className="text-slate-500">No Stream assigned</span>}
+                        {panelUser.streams.map((item) => (
+                          <span
+                            key={item.streamId}
+                            className="rounded-full px-3 py-1 text-xs font-bold text-white"
+                            style={{ backgroundImage: streamGradient(item.name).background }}
+                            title={assignmentLabel(item.assignmentLevel)}
+                          >
+                            {item.name}
+                          </span>
+                        ))}
+                      </dd>
+                    </div>
+                    <div className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
+                      <dt className="text-slate-500">Created</dt>
+                      <dd className="font-semibold text-slate-700">{formatUserDateTime(panelUser.createdAt)}</dd>
+                      <dt className="text-slate-500">Last updated</dt>
+                      <dd className="font-semibold text-slate-700">{formatUserDateTime(panelUser.updatedAt)}</dd>
+                    </div>
+                  </dl>
+
+                  <div className="mt-6 space-y-2.5">
                     <button
                       type="button"
-                      title="View User"
-                      onClick={() => openDialog("details", user)}
+                      onClick={() => openDialog("edit", panelUser)}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 font-bold text-white"
                     >
-                      <Eye />
+                      <Edit3 className="h-4 w-4" /> Edit user
                     </button>
-
                     <button
                       type="button"
-                      title="Edit User"
-                      onClick={() => openDialog("edit", user)}
+                      onClick={() => openDialog("details", panelUser)}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl border bg-white px-4 py-2.5 font-bold text-brand-navy"
                     >
-                      <Edit3 />
+                      <Eye className="h-4 w-4" /> View VM access
                     </button>
-
                     <button
                       type="button"
-                      title="Reset Password"
-                      onClick={() => openDialog("reset", user)}
+                      onClick={() => openDialog("reset", panelUser)}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl border bg-white px-4 py-2.5 font-bold text-brand-navy"
                     >
-                      <KeyRound />
+                      <KeyRound className="h-4 w-4" /> Reset password
                     </button>
-
-                    {user.status === "ACTIVE" ? (
+                    {panelUser.status === "ACTIVE" && (
                       <button
                         type="button"
-                        title="Disable User"
-                        onClick={() => openDialog("disable", user)}
+                        onClick={() => openDialog("disable", panelUser)}
+                        className="flex w-full items-center justify-center gap-2 px-4 py-2 font-bold text-red-700"
                       >
-                        <Ban />
+                        <Ban className="h-4 w-4" /> Deactivate user
                       </button>
-                    ) : user.status === "DISABLED" ? (
+                    )}
+                    {panelUser.status === "DISABLED" && (
                       <button
                         type="button"
-                        title="Reactivate User"
-                        onClick={() => openDialog("reactivate", user)}
+                        onClick={() => openDialog("reactivate", panelUser)}
+                        className="flex w-full items-center justify-center gap-2 px-4 py-2 font-bold text-emerald-700"
                       >
-                        <RotateCcw />
+                        <RotateCcw className="h-4 w-4" /> Reactivate user
                       </button>
-                    ) : null}
-
-                    <button
-                      type="button"
-                      title="Delete User"
-                      onClick={() => openDialog("delete", user)}
-                    >
-                      <Trash2 />
-                    </button>
+                    )}
                   </div>
-                </div>
-              ))}
+                </aside>
+              ) : (
+                <aside className="hidden rounded-3xl border border-dashed border-slate-300 bg-white/60 p-8 text-center text-sm text-slate-500 lg:block">
+                  Select a user to see their details here.
+                </aside>
+              )}
             </div>
-          </section>
+          </div>
         )}
       </AdminPageTabs>
 

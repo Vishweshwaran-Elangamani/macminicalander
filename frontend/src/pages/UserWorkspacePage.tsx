@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus, X } from "lucide-react";
 import type { AuthUser } from "../types/auth";
 import type { UserPage } from "../components/layout/UserShell";
+import { streamColour, useStreamColours } from "../components/admin/streamColours";
 import { AdminCalendarPage } from "./AdminCalendarPage";
 type VM = { templateId: string; displayName: string; vmName: string };
 type AssignmentLevel = "PRIMARY" | "SECONDARY" | "TERTIARY";
@@ -56,6 +57,38 @@ async function json(response: Response) {
     );
   return body;
 }
+type BookingState = "upcoming" | "completed" | "cancelled";
+type BookingFilter = "all" | BookingState;
+
+function bookingState(b: Booking): BookingState {
+  if (["CANCELLED", "REJECTED"].includes(b.status)) return "cancelled";
+  return b.endDate < key(new Date()) ? "completed" : "upcoming";
+}
+
+function daysFromToday(date: string) {
+  const [y, m, d] = date.split("-").map(Number);
+  const today = new Date();
+  const a = Date.UTC(y, m - 1, d);
+  const b = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  return Math.round((a - b) / 86400000);
+}
+
+function whenLabel(b: Booking) {
+  const state = bookingState(b);
+  if (state === "cancelled") return b.status === "REJECTED" ? "Rejected" : "Cancelled";
+  if (state === "completed") return "Completed";
+  const start = daysFromToday(b.startDate);
+  if (start > 1) return `Starts in ${start} days`;
+  if (start === 1) return "Starts tomorrow";
+  return "Happening today";
+}
+
+const STATE_STYLE: Record<BookingState, string> = {
+  upcoming: "bg-emerald-100 text-emerald-800",
+  completed: "bg-slate-100 text-slate-600",
+  cancelled: "bg-red-100 text-red-700",
+};
+
 function key(d: Date) {
   return [
     d.getFullYear(),
@@ -69,6 +102,7 @@ export function UserWorkspacePage({
   onNavigate,
   onChangePassword,
 }: Props) {
+  useStreamColours();
   const now = new Date();
   const [year] = useState(now.getFullYear());
   const [month] = useState(now.getMonth() + 1);
@@ -91,7 +125,14 @@ export function UserWorkspacePage({
   const [purpose, setPurpose] = useState("");
   const [reason, setReason] = useState("");
   const [message, setMessage] = useState("");
+  const [messageOk, setMessageOk] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [cancelTarget, setCancelTarget] = useState<Booking | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelError, setCancelError] = useState("");
+  const [filter, setFilter] = useState<BookingFilter>("all");
+  const [search, setSearch] = useState("");
   const load = useCallback(async () => {
     try {
       const [o, b, d] = await Promise.all([
@@ -150,14 +191,73 @@ export function UserWorkspacePage({
     setBookings(normalizedBookings);
       setDays((await json(d)).days || []);
     } catch (e) {
+      setMessageOk(false);
       setMessage(
         e instanceof Error ? e.message : "Unable to load User workspace.",
       );
+    } finally {
+      setLoading(false);
     }
   }, [month, year]);
   useEffect(() => {
     void load();
   }, [load]);
+  useEffect(() => {
+    const refresh = () => void load();
+    window.addEventListener("macmini:calendar-updated", refresh);
+    const channel =
+      "BroadcastChannel" in window
+        ? new BroadcastChannel("macmini-calendar-updates")
+        : null;
+    if (channel) channel.onmessage = refresh;
+    return () => {
+      window.removeEventListener("macmini:calendar-updated", refresh);
+      channel?.close();
+    };
+  }, [load]);
+  useEffect(() => {
+    if (!message || !messageOk || modal) return;
+    const timer = window.setTimeout(() => setMessage(""), 6000);
+    return () => window.clearTimeout(timer);
+  }, [message, messageOk, modal]);
+  useEffect(() => {
+    if (!modal && !cancelTarget) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setModal(false);
+      setCancelTarget(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [modal, cancelTarget]);
+  const counts = useMemo(() => {
+    const c = { all: bookings.length, upcoming: 0, completed: 0, cancelled: 0 };
+    for (const b of bookings) c[bookingState(b)] += 1;
+    return c;
+  }, [bookings]);
+  const nextBooking = useMemo(
+    () =>
+      bookings
+        .filter((b) => bookingState(b) === "upcoming")
+        .sort((a, b) => a.startDate.localeCompare(b.startDate))[0],
+    [bookings],
+  );
+  const visibleBookings = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return bookings
+      .filter((b) => filter === "all" || bookingState(b) === filter)
+      .filter(
+        (b) =>
+          !q ||
+          [b.stream?.name, b.practice?.name, b.purpose, b.startDate, b.endDate, ...(b.vms ?? []).map((v) => v.vmName)]
+            .join(" ")
+            .toLowerCase()
+            .includes(q),
+      )
+      .sort((a, b) =>
+        filter === "upcoming" ? a.startDate.localeCompare(b.startDate) : b.startDate.localeCompare(a.startDate),
+      );
+  }, [bookings, filter, search]);
   const streams = useMemo(
     () =>
       options.practices.find((p) => p.practiceId === practice)?.streams || [],
@@ -184,22 +284,27 @@ export function UserWorkspacePage({
   }
   async function save() {
     if (!practice || !stream || !purpose || reason.trim().length < 5) {
+      setMessageOk(false);
       setMessage(
         "Complete Practice, Stream, Purpose, and a reason of at least 5 characters.",
       );
       return;
     }
-    if (!fullDay) {
-      const [startHour, startMinute] = startTime.split(":").map(Number);
-      const [endHour, endMinute] = endTime.split(":").map(Number);
-      const durationMinutes =
-        endHour * 60 + endMinute - (startHour * 60 + startMinute);
-      if (durationMinutes < 60) {
-        setMessage("Booking duration must be at least 1 hour (60 minutes).");
-        return;
-      }
+    if (!vm) {
+      setMessageOk(false);
+      setMessage("Select an Approved VM for this booking.");
+      return;
     }
-
+    if (!start || !end || end < start) {
+      setMessageOk(false);
+      setMessage("The end date must be the same as or after the start date.");
+      return;
+    }
+    if (!fullDay && (!startTime || !endTime || endTime <= startTime)) {
+      setMessageOk(false);
+      setMessage("The end time must be after the start time.");
+      return;
+    }
     setBusy(true);
     setMessage("");
     try {
@@ -228,34 +333,50 @@ export function UserWorkspacePage({
         },
       );
       const body = await json(response);
-      setMessage(body.message);
       setModal(false);
+      setMessage(body.message || "Booking saved.");
+      setMessageOk(true);
       await load();
     } catch (e) {
+      setMessageOk(false);
       setMessage(e instanceof Error ? e.message : "Booking failed.");
     } finally {
       setBusy(false);
     }
   }
-  async function cancel(b: Booking) {
-    const why = window.prompt("Cancellation reason (minimum 5 characters):");
-    if (!why || why.trim().length < 5) return;
+  function askCancel(b: Booking) {
+    setCancelTarget(b);
+    setCancelReason("");
+    setCancelError("");
+  }
+  async function confirmCancel() {
+    if (!cancelTarget) return;
+    if (cancelReason.trim().length < 5) {
+      setCancelError("Enter a reason of at least 5 characters.");
+      return;
+    }
+    setBusy(true);
     try {
       await json(
-        await fetch(`/api/user/bookings/${b.bookingId}/cancel`, {
+        await fetch(`/api/user/bookings/${cancelTarget.bookingId}/cancel`, {
           method: "POST",
           credentials: "include",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ reason: why.trim() }),
+          body: JSON.stringify({ reason: cancelReason.trim() }),
         }),
       );
+      setCancelTarget(null);
+      setMessageOk(true);
+      setMessage("Booking cancelled.");
       await load();
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : "Cancellation failed.");
+      setCancelError(e instanceof Error ? e.message : "Cancellation failed.");
+    } finally {
+      setBusy(false);
     }
   }
   const historical = (b: Booking) => b.endDate < key(new Date());
-  if (String(page) === "calendar") {
+  if (page === "calendar") {
     return <AdminCalendarPage viewer="USER" />;
   }
   if (page === "profile")
@@ -310,11 +431,7 @@ export function UserWorkspacePage({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-3xl font-bold">
-            {page === "dashboard"
-              ? "User Dashboard"
-              : String(page) === "calendar"
-                ? "Common Calendar"
-                : "My Bookings"}
+            {page === "dashboard" ? "User Dashboard" : "My Bookings"}
           </h1>
           <p className="mt-1 text-slate-600">
             Assigned Practices, Streams, Approved VMs, and bookings.
@@ -328,8 +445,11 @@ export function UserWorkspacePage({
           New Booking
         </button>
       </div>
-      {message && (
-        <div className="mt-4 rounded border border-red-200 bg-red-50 p-3 text-red-800">
+      {message && !modal && (
+        <div
+          role={messageOk ? "status" : "alert"}
+          className={`mt-4 rounded-lg border p-3 text-sm ${messageOk ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-red-200 bg-red-50 text-red-800"}`}
+        >
           {message}
         </div>
       )}
@@ -383,26 +503,123 @@ export function UserWorkspacePage({
       )}
       {page === "bookings" && (
         <section className="mt-6 space-y-3">
-          {bookings.map((b) => (
+          {loading && (
+            <div className="space-y-3" aria-busy="true" aria-label="Loading bookings">
+              {[0, 1, 2].map((n) => (
+                <div key={n} className="h-24 animate-pulse rounded-xl bg-white/70" />
+              ))}
+            </div>
+          )}
+          {!loading && bookings.length > 0 && (
+            <>
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                {([
+                  ["all", "All bookings", "#2b1a8a"],
+                  ["upcoming", "Upcoming", "#10b981"],
+                  ["completed", "Completed", "#64748b"],
+                  ["cancelled", "Cancelled", "#ef4444"],
+                ] as const).map(([id, label, colour]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setFilter(id)}
+                    aria-pressed={filter === id}
+                    className={`rounded-2xl border bg-white p-4 text-left shadow-sm transition hover:shadow-md ${
+                      filter === id ? "ring-2 ring-brand-purple" : ""
+                    }`}
+                    style={{ borderTop: `4px solid ${colour}` }}
+                  >
+                    <p className="text-3xl font-extrabold text-brand-navy">{counts[id]}</p>
+                    <p className="mt-1 text-xs font-bold uppercase tracking-wide text-slate-500">{label}</p>
+                  </button>
+                ))}
+              </div>
+
+              {nextBooking && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-[#1d1470] via-[#2b1a8a] to-brand-purple px-5 py-4 text-white">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-white/70">Next booking</p>
+                    <p className="mt-1 text-lg font-extrabold">
+                      {nextBooking.stream?.name ?? "Unknown stream"} · {nextBooking.practice?.name ?? "Unknown practice"}
+                    </p>
+                    <p className="text-sm text-white/80">
+                      {nextBooking.startDate}
+                      {nextBooking.endDate !== nextBooking.startDate ? ` to ${nextBooking.endDate}` : ""} ·{" "}
+                      {nextBooking.fullDay ? "Full day" : `${nextBooking.startTime} to ${nextBooking.endTime}`}
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-white px-4 py-1.5 text-sm font-extrabold text-brand-navy">
+                    {whenLabel(nextBooking)}
+                  </span>
+                </div>
+              )}
+
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search by stream, practice, VM or date"
+                aria-label="Search bookings"
+                className="h-11 w-full rounded-xl border bg-white px-4 text-sm"
+              />
+
+              {visibleBookings.length === 0 && (
+                <div className="rounded-xl border bg-white p-8 text-center text-sm text-slate-600">
+                  No bookings match this filter.{" "}
+                  <button
+                    type="button"
+                    className="font-bold text-brand-purple underline"
+                    onClick={() => {
+                      setFilter("all");
+                      setSearch("");
+                    }}
+                  >
+                    Clear filters
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+          {!loading && bookings.length === 0 && !message && (
+              <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center">
+                <h2 className="text-lg font-bold text-slate-900">No bookings yet</h2>
+                <p className="mt-2 text-sm text-slate-600">Bookings created by this account will appear here.</p>
+                <button
+                  type="button"
+                  onClick={() => reset()}
+                  className="mt-5 rounded-xl bg-blue-700 px-5 py-2.5 font-bold text-white"
+                >
+                  Create your first booking
+                </button>
+              </div>
+            )}
+            {visibleBookings.map((b) => (
             <article
               key={b.bookingId}
-              className="rounded-xl border bg-white p-5"
+              className="rounded-xl border border-l-4 bg-white p-5"
+              style={{ borderLeftColor: streamColour(b.stream?.name ?? "").dot }}
             >
               <div className="flex flex-wrap justify-between gap-3">
                 <div>
-                  <b>{b.stream?.name || "Unknown Stream"}</b>
+                  <b>{b.stream?.name ?? "Unknown stream"}</b>
                   <p className="text-sm text-slate-600">
-                    {b.practice?.name || "Unknown Practice"} ·{" "}
-                  {(b.vms || []).map((v) => v.vmName || v.displayName).filter(Boolean).join(", ") || "No VM assigned"}
+                    {b.practice?.name ?? "Unknown practice"} · {(b.vms ?? []).map((v) => v.vmName).join(", ") || "No VMs"}
                   </p>
                   <p className="mt-1 text-sm">
-                    {b.startDate} to {b.endDate} ·{" "}
+                    {b.startDate} to {b.endDate} · {" "}
                     {b.fullDay ? "Full day" : `${b.startTime} to ${b.endTime}`}
                   </p>
                 </div>
-                <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold">
-                  {historical(b) ? "COMPLETED" : b.status}
-                </span>
+                <div className="text-right">
+                  <span className={`rounded-full px-3 py-1 text-xs font-bold ${STATE_STYLE[bookingState(b)]}`}>
+                    {["CANCELLED", "REJECTED"].includes(b.status)
+                      ? b.status
+                      : historical(b)
+                        ? "COMPLETED"
+                        : b.status}
+                  </span>
+                  <p className="mt-2 text-xs font-semibold text-slate-500">{whenLabel(b)}</p>
+                </div>
               </div>
               {!historical(b) &&
                 !["CANCELLED", "REJECTED"].includes(b.status) && (
@@ -414,7 +631,7 @@ export function UserWorkspacePage({
                       Edit
                     </button>
                     <button
-                      onClick={() => void cancel(b)}
+                      onClick={() => askCancel(b)}
                       className="rounded border border-red-300 px-4 py-2 font-bold text-red-700"
                     >
                       Cancel
@@ -427,12 +644,17 @@ export function UserWorkspacePage({
       )}
       {modal && (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-black/70 p-4">
-          <div className="mx-auto my-6 max-w-2xl rounded-xl bg-white p-6">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="booking-dialog-title"
+            className="mx-auto my-6 max-w-2xl rounded-xl bg-white p-6"
+          >
             <div className="flex justify-between">
-              <h2 className="text-xl font-bold">
+              <h2 id="booking-dialog-title" className="text-xl font-bold">
                 {selected ? "Edit booking" : "Create booking"}
               </h2>
-              <button onClick={() => setModal(false)}>
+              <button aria-label="Close" onClick={() => setModal(false)}>
                 <X />
               </button>
             </div>
@@ -496,11 +718,19 @@ export function UserWorkspacePage({
                   onChange={(e) => setPurpose(e.target.value)}
                   className="mt-1 h-11 w-full rounded border px-3"
                 >
-                  <option value="">Select Purpose</option>
+                  <option value="">
+                    {options.purposes.length === 0 ? "No purposes available" : "Select Purpose"}
+                  </option>
                   {options.purposes.map((p) => (
                     <option key={p.purposeId}>{p.name}</option>
                   ))}
                 </select>
+                {options.purposes.length === 0 && (
+                  <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                    No purposes are available for you yet. Ask an Admin to add an active USER purpose in
+                    Calendar Configuration.
+                  </p>
+                )}
               </label>
               <label>
                 Start Date
@@ -508,7 +738,10 @@ export function UserWorkspacePage({
                   type="date"
                   min={key(new Date())}
                   value={start}
-                  onChange={(e) => setStart(e.target.value)}
+                  onChange={(e) => {
+                    setStart(e.target.value);
+                    if (end < e.target.value) setEnd(e.target.value);
+                  }}
                   className="mt-1 h-11 w-full rounded border px-3"
                 />
               </label>
@@ -564,7 +797,8 @@ export function UserWorkspacePage({
               />
             </label>
             {message && (
-              <div className="mt-3 rounded bg-red-50 p-3 text-red-800">
+              <div role="alert"
+                className="mt-3 rounded bg-red-50 p-3 text-red-800">
                 {message}
               </div>
             )}
@@ -582,6 +816,56 @@ export function UserWorkspacePage({
           </div>
         </div>
       )}
+      {cancelTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cancel-dialog-title"
+            className="w-full max-w-md rounded-xl bg-white p-6"
+          >
+            <h2 id="cancel-dialog-title" className="text-xl font-bold">
+              Cancel this booking?
+            </h2>
+            <p className="mt-2 text-sm text-slate-600">
+              {cancelTarget.stream?.name ?? "Unknown stream"} · {cancelTarget.startDate} to{" "}
+              {cancelTarget.endDate}
+            </p>
+            <label className="mt-4 block text-sm font-semibold">
+              Reason (at least 5 characters)
+              <textarea
+                autoFocus
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                rows={3}
+                maxLength={500}
+                className="mt-1 w-full rounded border p-3 font-normal"
+              />
+            </label>
+            {cancelError && (
+              <div role="alert" className="mt-3 rounded bg-red-50 p-3 text-sm text-red-800">
+                {cancelError}
+              </div>
+            )}
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                onClick={() => setCancelTarget(null)}
+                className="rounded border border-slate-300 px-4 py-2 font-bold"
+              >
+                Keep booking
+              </button>
+              <button
+                disabled={busy}
+                onClick={() => void confirmCancel()}
+                className="rounded bg-red-600 px-4 py-2 font-bold text-white disabled:opacity-60"
+              >
+                {busy ? "Cancelling..." : "Cancel booking"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }
+
