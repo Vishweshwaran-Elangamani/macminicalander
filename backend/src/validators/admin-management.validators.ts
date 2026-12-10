@@ -113,6 +113,15 @@ export const adminReasonSchema =
       .max(500),
   });
 
+export const adminDeleteReasonSchema =
+  z.object({
+    reason: z
+      .string()
+      .trim()
+      .min(3)
+      .max(500),
+  });
+
 export type AdminListQuery =
   z.infer<
     typeof adminListQuerySchema

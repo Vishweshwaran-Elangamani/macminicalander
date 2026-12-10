@@ -414,6 +414,7 @@ export function AdminUsersPage() {
   const [assignments, setAssignments] = useState<UserAssignment[]>([]);
 
   const [reason, setReason] = useState("");
+  const [emailExists, setEmailExists] = useState(false);
   const [temporaryPassword, setTemporaryPassword] = useState("");
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -537,9 +538,52 @@ export function AdminUsersPage() {
 
   const canAddAssignment = Boolean(practiceId) && Boolean(streamId);
 
+  useEffect(() => {
+    const candidate = (email ?? "").trim();
+
+    if (!mode || (mode !== "create" && mode !== "edit") || !isValidEmail(candidate)) {
+      setEmailExists(false);
+      return;
+    }
+
+    let cancelled = false;
+
+    const timer = window.setTimeout(async () => {
+      try {
+        const query = new URLSearchParams({ email: candidate });
+
+        if (mode === "edit" && selectedUser?.userId) {
+          query.set("excludeUserId", selectedUser.userId);
+        }
+
+        const response = await fetch(
+          `/api/admin/completion/users/email-availability?${query}`,
+          { credentials: "include" },
+        );
+
+        if (!response.ok) {
+          if (!cancelled) setEmailExists(false);
+          return;
+        }
+
+        const body = await response.json();
+
+        if (!cancelled) setEmailExists(Boolean(body?.exists));
+      } catch {
+        if (!cancelled) setEmailExists(false);
+      }
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [email, mode, selectedUser]);
+
   const canSaveUser =
     (fullName ?? "").trim().length >= 2 &&
     isValidEmail(email) &&
+    !emailExists &&
     assignments.length > 0 &&
     !submitting;
 
@@ -680,6 +724,8 @@ export function AdminUsersPage() {
         setMessage("Enter a Full Name containing at least 2 characters.");
       } else if (!isValidEmail(email)) {
         setMessage("Enter a valid Email address.");
+      } else if (emailExists) {
+        setMessage("An account with this email already exists.");
       } else if (assignments.length === 0) {
         setMessage("Add at least one Practice and Stream assignment.");
       }
@@ -1385,6 +1431,12 @@ export function AdminUsersPage() {
                       placeholder="Email"
                       className="mt-2 h-11 w-full rounded-lg border border-slate-300 px-4"
                     />
+
+                    {emailExists && (
+                      <p className="mt-2 text-sm font-semibold text-red-600">
+                        An account with this email already exists.
+                      </p>
+                    )}
                   </label>
 
                   <section className="rounded-xl border border-slate-300 bg-slate-50 p-4">

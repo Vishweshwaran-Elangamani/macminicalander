@@ -21,6 +21,7 @@ import {
 } from "../models/user-workspace.models.js";
 import { EmailSettingsModel } from "../models/completion.models.js";
 import { createTemporaryPassword } from "../services/temporary-password.service.js";
+import { sendAccountEmail, deliveryFields } from "../services/email.service.js";
 import { writeAuditLog } from "../services/audit.service.js";
 
 export const emailCompletionRouter = Router();
@@ -466,11 +467,18 @@ adminCompletionRouter.post(["/users", "/completion/users"], async (q, r, n) => {
       streamIds: b.streamIds ?? b.stream_ids ?? [],
       updatedBy: actor(r).userId,
     });
-    r.status(201).json({
-      message: "User created successfully.",
-      user: userDto(u, a),
+    const mail = await sendAccountEmail({
+      kind: "USER_WELCOME",
+      to: u.email,
+      fullName: u.fullName,
       temporaryPassword: password,
-      temporary_password: password,
+    });
+    r.status(201).json({
+      message: mail.sent
+        ? "User created successfully. Welcome email sent."
+        : "User created successfully.",
+      user: userDto(u, a),
+      ...deliveryFields(mail, password),
     });
   } catch (e) {
     n(e);
@@ -529,10 +537,17 @@ adminCompletionRouter.post(
       u.failedLoginAttempts = 0;
       u.lockedUntil = null;
       await u.save();
-      r.json({
-        message: "Password reset successfully.",
+      const mail = await sendAccountEmail({
+        kind: "PASSWORD_RESET",
+        to: u.email,
+        fullName: u.fullName,
         temporaryPassword: password,
-        temporary_password: password,
+      });
+      r.json({
+        message: mail.sent
+          ? "Password reset successfully. Email sent."
+          : "Password reset successfully.",
+        ...deliveryFields(mail, password),
       });
     } catch (e) {
       n(e);
