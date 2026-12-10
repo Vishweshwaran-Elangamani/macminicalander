@@ -7,10 +7,12 @@ import { UserModel } from "../models/user.model.js";
 import { writeAuditLog } from "../services/audit.service.js";
 
 import { createTemporaryPassword } from "../services/temporary-password.service.js";
+import { sendAccountEmail, deliveryFields } from "../services/email.service.js";
 
 import { adminResponse } from "../utils/admin-response.js";
 
 import {
+  adminDeleteReasonSchema,
   adminListQuerySchema,
   adminReasonSchema,
   createAdminSchema,
@@ -157,11 +159,19 @@ export async function createAdmin(
       result: "SUCCESS",
     });
 
-    response.status(201).json({
-      message: "Admin created successfully.",
-      admin: adminResponse(admin),
+    const mail = await sendAccountEmail({
+      kind: "ADMIN_WELCOME",
+      to: admin.email,
+      fullName: admin.fullName,
       temporaryPassword,
-      temporary_password: temporaryPassword,
+    });
+
+    response.status(201).json({
+      message: mail.sent
+        ? "Admin created successfully. Welcome email sent."
+        : "Admin created successfully.",
+      admin: adminResponse(admin),
+      ...deliveryFields(mail, temporaryPassword),
     });
   } catch (error) {
     next(error);
@@ -300,11 +310,69 @@ export async function resetAdminPassword(
       result: "SUCCESS",
     });
 
-    response.json({
-      message: "Admin password reset successfully.",
+    const mail = await sendAccountEmail({
+      kind: "PASSWORD_RESET",
+      to: admin.email,
+      fullName: admin.fullName,
       temporaryPassword,
-      temporary_password: temporaryPassword,
+    });
+
+    response.json({
+      message: mail.sent
+        ? "Admin password reset successfully. Email sent."
+        : "Admin password reset successfully.",
       admin: adminResponse(admin),
+      ...deliveryFields(mail, temporaryPassword),
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function deleteAdmin(
+  request: Request,
+  response: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const payload = adminDeleteReasonSchema.parse(
+      request.body ?? {},
+    );
+
+    const userId = routeParameter(request.params.userId);
+
+    const admin = await findAdmin(userId);
+
+    if (!admin) {
+      response.status(404).json({
+        detail: "Admin account not found.",
+      });
+      return;
+    }
+
+    const previousValue = adminResponse(admin);
+
+    await UserModel.deleteOne({
+      userId: admin.userId,
+      role: "ADMIN",
+    });
+
+    const actor = currentUser(response);
+
+    await writeAuditLog({
+      actorUserId: actor.userId,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: "ADMIN_DELETED",
+      entityType: "USER",
+      entityId: userId,
+      previousValue,
+      reason: payload.reason,
+      result: "SUCCESS",
+    });
+
+    response.json({
+      message: "Admin deleted successfully.",
     });
   } catch (error) {
     next(error);

@@ -9,6 +9,7 @@ import { UserModel } from "../models/user.model.js";
 import { PracticeModel, StreamModel } from "../models/organization.models.js";
 import { ASSIGNMENT_LEVELS, UserAssignmentModel } from "../models/user-workspace.models.js";
 import { createTemporaryPassword } from "../services/temporary-password.service.js";
+import { sendAccountEmail, deliveryFields } from "../services/email.service.js";
 import { writeAuditLog } from "../services/audit.service.js";
 
 export const finalAdminCompatRouter = Router();
@@ -257,6 +258,26 @@ finalAdminCompatRouter.get("/completion/users", async (_q, r, n) => {
     n(e);
   }
 });
+finalAdminCompatRouter.get(
+  "/completion/users/email-availability",
+  async (q, r, n) => {
+    try {
+      const email = String(q.query.email ?? "").trim().toLowerCase();
+      const excludeUserId = String(q.query.excludeUserId ?? "").trim();
+      if (!email) {
+        r.json({ exists: false });
+        return;
+      }
+      const filter: Record<string, unknown> = { email };
+      if (excludeUserId) {
+        filter.userId = { $ne: excludeUserId };
+      }
+      r.json({ exists: Boolean(await UserModel.exists(filter)) });
+    } catch (e) {
+      n(e);
+    }
+  },
+);
 finalAdminCompatRouter.get("/completion/users/:id", async (q, r, n) => {
   try {
     const u = (await users()).find((x: any) => x.userId === id(q.params.id));
@@ -307,11 +328,18 @@ finalAdminCompatRouter.post("/completion/users", async (q, r, n) => {
     );
     await log(r, "USER_CREATED", u.userId);
     const out = (await users()).find((x: any) => x.userId === u.userId);
-    r.status(201).json({
-      message: "User created successfully.",
-      user: out,
+    const mail = await sendAccountEmail({
+      kind: "USER_WELCOME",
+      to: u.email,
+      fullName: u.fullName,
       temporaryPassword: pass,
-      temporary_password: pass,
+    });
+    r.status(201).json({
+      message: mail.sent
+        ? "User created successfully. Welcome email sent."
+        : "User created successfully.",
+      user: out,
+      ...deliveryFields(mail, pass),
     });
   } catch (e: any) {
     if (
@@ -428,10 +456,17 @@ finalAdminCompatRouter.post(
         u.userId,
         String(q.body?.reason ?? "Reset by Admin"),
       );
-      r.json({
-        message: "Password reset successfully.",
+      const mail = await sendAccountEmail({
+        kind: "PASSWORD_RESET",
+        to: u.email,
+        fullName: u.fullName,
         temporaryPassword: pass,
-        temporary_password: pass,
+      });
+      r.json({
+        message: mail.sent
+          ? "Password reset successfully. Email sent."
+          : "Password reset successfully.",
+        ...deliveryFields(mail, pass),
       });
     } catch (e) {
       n(e);

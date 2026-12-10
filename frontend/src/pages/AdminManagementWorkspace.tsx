@@ -202,6 +202,10 @@ export function AdminManagementWorkspace({
   const [practiceActionSubmitting, setPracticeActionSubmitting] =
     useState(false);
 
+  const [statusTarget, setStatusTarget] = useState<ApiObject | null>(null);
+
+  const [statusReason, setStatusReason] = useState("");
+
   const [error, setError] = useState("");
 
   const [success, setSuccess] = useState("");
@@ -335,7 +339,29 @@ export function AdminManagementWorkspace({
     setDialogOpen(true);
   }
 
-  async function changePracticeStatus(item: ApiObject) {
+  function changePracticeStatus(item: ApiObject) {
+    setError("");
+    setSuccess("");
+    setStatusReason("");
+    setStatusTarget(item);
+  }
+
+  function closeStatusDialog() {
+    if (practiceActionSubmitting) {
+      return;
+    }
+
+    setStatusTarget(null);
+    setStatusReason("");
+  }
+
+  async function confirmPracticeStatusChange() {
+    if (!statusTarget) {
+      return;
+    }
+
+    const item = statusTarget;
+
     const practiceId = readString(item, "practice_id", "practiceId");
 
     const currentStatus = readString(item, "status").toUpperCase();
@@ -344,13 +370,7 @@ export function AdminManagementWorkspace({
 
     const actionLabel = action === "disable" ? "disable" : "enable";
 
-    const reason = window.prompt(
-      `Enter the reason to ${actionLabel} ` + `Practice "${itemTitle(item)}".`,
-    );
-
-    if (reason === null) {
-      return;
-    }
+    const reason = statusReason;
 
     if (reason.trim().length < 3) {
       setError("Enter a reason containing at least 3 characters.");
@@ -387,6 +407,9 @@ export function AdminManagementWorkspace({
       setSuccess(
         result.message || `Practice ${actionLabel}d ` + "successfully.",
       );
+
+      setStatusTarget(null);
+      setStatusReason("");
 
       await loadData();
     } catch (requestError) {
@@ -700,7 +723,7 @@ export function AdminManagementWorkspace({
                             ? `Disable ` + itemTitle(item)
                             : `Enable ` + itemTitle(item)
                         }
-                        onClick={() => void changePracticeStatus(item)}
+                        onClick={() => changePracticeStatus(item)}
                         className={[
                           "rounded-lg border p-2 disabled:opacity-50",
                           readString(item, "status").toUpperCase() === "ACTIVE"
@@ -1044,6 +1067,83 @@ export function AdminManagementWorkspace({
                 </button>
               )}
             </form>
+          </section>
+        </div>
+      )}
+
+      {statusTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+          <section className="w-full max-w-md rounded-xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 p-5">
+              <h2 className="text-xl font-bold text-slate-950">
+                {readString(statusTarget, "status").toUpperCase() === "ACTIVE"
+                  ? "Disable Practice"
+                  : "Enable Practice"}
+              </h2>
+
+              <button
+                type="button"
+                onClick={closeStatusDialog}
+                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
+                aria-label="Close dialog"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-4 p-6">
+              <p className="text-sm leading-6 text-slate-600">
+                Enter the reason to{" "}
+                {readString(statusTarget, "status").toUpperCase() === "ACTIVE"
+                  ? "disable"
+                  : "enable"}{" "}
+                Practice &quot;{itemTitle(statusTarget)}&quot;.
+              </p>
+
+              <label className="block">
+                <span className="text-sm font-bold text-slate-700">Reason</span>
+
+                <textarea
+                  rows={4}
+                  value={statusReason}
+                  onChange={(event) => setStatusReason(event.target.value)}
+                  placeholder="Enter reason"
+                  className="mt-2 w-full rounded-lg border border-slate-300 p-4 outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-100"
+                />
+              </label>
+
+              {error && (
+                <p className="text-sm font-semibold text-red-600">{error}</p>
+              )}
+
+              <div className="flex gap-3">
+                <button
+                  type="button"
+                  onClick={closeStatusDialog}
+                  disabled={practiceActionSubmitting}
+                  className="h-11 flex-1 rounded-lg border border-slate-300 px-5 font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-60"
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void confirmPracticeStatusChange()}
+                  disabled={
+                    practiceActionSubmitting || statusReason.trim().length < 3
+                  }
+                  className={[
+                    "h-11 flex-1 rounded-lg px-5 font-bold text-white disabled:opacity-50",
+                    readString(statusTarget, "status").toUpperCase() ===
+                    "ACTIVE"
+                      ? "bg-red-700 hover:bg-red-800"
+                      : "bg-emerald-700 hover:bg-emerald-800",
+                  ].join(" ")}
+                >
+                  {practiceActionSubmitting ? "Processing..." : "Confirm"}
+                </button>
+              </div>
+            </div>
           </section>
         </div>
       )}

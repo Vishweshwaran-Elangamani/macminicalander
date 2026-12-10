@@ -10,6 +10,7 @@ import { UserModel } from "../models/user.model.js";
 import { PracticeModel, StreamModel } from "../models/organization.models.js";
 import { ASSIGNMENT_LEVELS, UserAssignmentModel } from "../models/user-workspace.models.js";
 import { createTemporaryPassword } from "../services/temporary-password.service.js";
+import { sendAccountEmail, deliveryFields } from "../services/email.service.js";
 import { writeAuditLog } from "../services/audit.service.js";
 
 export const userManagementCompatRouter = Router();
@@ -240,11 +241,18 @@ userManagementCompatRouter.post("/completion/users", async (q, r, n) => {
     const enriched = (await enrichedUsers()).find(
       (item: any) => item.userId === user.userId,
     );
-    r.status(201).json({
-      message: "User created successfully.",
-      user: enriched,
+    const mail = await sendAccountEmail({
+      kind: "USER_WELCOME",
+      to: user.email,
+      fullName: user.fullName,
       temporaryPassword: password,
-      temporary_password: password,
+    });
+    r.status(201).json({
+      message: mail.sent
+        ? "User created successfully. Welcome email sent."
+        : "User created successfully.",
+      user: enriched,
+      ...deliveryFields(mail, password),
     });
   } catch (e: any) {
     if (e?.message?.includes("selected")) {
@@ -352,10 +360,17 @@ userManagementCompatRouter.post(
       user.lockedUntil = null;
       await user.save();
       await audit(r, "USER_PASSWORD_RESET", user.userId, reason);
-      r.json({
-        message: "Password reset successfully.",
+      const mail = await sendAccountEmail({
+        kind: "PASSWORD_RESET",
+        to: user.email,
+        fullName: user.fullName,
         temporaryPassword: password,
-        temporary_password: password,
+      });
+      r.json({
+        message: mail.sent
+          ? "Password reset successfully. Email sent."
+          : "Password reset successfully.",
+        ...deliveryFields(mail, password),
       });
     } catch (e) {
       n(e);

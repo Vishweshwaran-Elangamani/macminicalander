@@ -7,6 +7,7 @@ import {
 
 import {
   createAdmin,
+  deleteAdmin,
   getAdmin,
   listAdmins,
   resetAdminPassword,
@@ -26,5 +27,7 @@ adminManagementRouter.get("/:userId", getAdmin);
 adminManagementRouter.put("/:userId", updateAdmin);
 
 adminManagementRouter.patch("/:userId", updateAdmin);
+
+adminManagementRouter.delete("/:userId", deleteAdmin);
 
 adminManagementRouter.post("/:userId/reset-password", resetAdminPassword);
