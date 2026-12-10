@@ -54,7 +54,7 @@ export function LoginPage({
           },
           body: JSON.stringify({
             email: email.trim(),
-            password,
+            password: password.trim(),
           }),
         },
       )
@@ -138,7 +138,8 @@ export function LoginPage({
               type="email"
               autoComplete="email"
               value={email}
-              onChange={event => setEmail(event.target.value)}
+              onChange={event => setEmail(event.target.value.replace(/\s/g, ''))}
+              onBlur={() => setEmail(value => value.trim())}
               className="w-full rounded-xl border border-slate-300 bg-white py-3 pl-12 pr-4 outline-none"
               placeholder="you@company.com"
             />
@@ -154,7 +155,8 @@ export function LoginPage({
               type={showPassword ? 'text' : 'password'}
               autoComplete="current-password"
               value={password}
-              onChange={event => setPassword(event.target.value)}
+              onChange={event => setPassword(event.target.value.replace(/^\s+/, ''))}
+              onBlur={() => setPassword(value => value.trim())}
               className="w-full rounded-xl border border-slate-300 bg-white py-3 pl-12 pr-12 outline-none"
               placeholder="Enter your password"
             />
