@@ -11,6 +11,11 @@ import {
   Users,
 } from 'lucide-react'
 import { Fragment } from 'react'
+import {
+  ConflictBanner,
+  ConflictBell,
+  useConflictNotifications,
+} from '../ui/ConflictNotifications'
 
 import type { AuthUser } from '../../types/auth'
 
@@ -127,6 +132,8 @@ export function AdminShell({
   onNavigate,
   onLogout,
 }: AdminShellProps) {
+  const { notices, pending, markRead } = useConflictNotifications(user.userId, true)
+
   return (
     <ConsoleFrame
       root="Admin"
@@ -134,9 +141,16 @@ export function AdminShell({
       title={title}
       description={description}
       headerRight={
-        <span className="rounded-full bg-amber-100 px-3 py-1.5 text-xs font-bold text-amber-800">
-          CONTROLLER OFF
-        </span>
+        <div className="flex items-center gap-3">
+          <ConflictBell
+            notices={notices}
+            onOpen={() => onNavigate('conflicts')}
+            onMarkRead={markRead}
+          />
+          <span className="rounded-full bg-amber-100 px-3 py-1.5 text-xs font-bold text-amber-800">
+            CONTROLLER OFF
+          </span>
+        </div>
       }
       sidebar={(close, collapsed) => (
         <div className="flex h-full flex-col">
@@ -193,6 +207,9 @@ export function AdminShell({
         </div>
       )}
     >
+      {activePage !== 'conflicts' && (
+        <ConflictBanner admin pending={pending} onOpen={() => onNavigate('conflicts')} />
+      )}
       {children}
     </ConsoleFrame>
   )

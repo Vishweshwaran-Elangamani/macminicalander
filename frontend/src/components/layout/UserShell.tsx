@@ -13,6 +13,11 @@ import {
 import { useState } from "react";
 import type { AuthUser } from "../../types/auth";
 import {
+  ConflictBanner,
+  ConflictBell,
+  useConflictNotifications,
+} from "../ui/ConflictNotifications";
+import {
   FirstLoginTour,
   tourSeen,
   type TourStep,
@@ -101,6 +106,7 @@ export function UserShell({
   children,
 }: Props) {
   const [tour, setTour] = useState(() => !tourSeen(user.userId));
+  const { notices, pending, markRead } = useConflictNotifications(user.userId);
  
   const current =
     nav.find((n) => n.id === activePage)?.label ?? "";
@@ -112,14 +118,21 @@ export function UserShell({
         title={current}
         showHeading={false}
         headerRight={
-          <button
-            type="button"
-            onClick={() => setTour(true)}
-            className="flex items-center gap-2 rounded-xl bg-brand-purple px-4 py-2.5 text-sm font-bold text-white shadow-md"
-          >
-            <CircleHelp className="h-4 w-4" />
-            Tour
-          </button>
+          <div className="flex items-center gap-2">
+            <ConflictBell
+              notices={notices}
+              onOpen={() => onNavigate("conflicts")}
+              onMarkRead={markRead}
+            />
+            <button
+              type="button"
+              onClick={() => setTour(true)}
+              className="flex items-center gap-2 rounded-xl bg-brand-purple px-4 py-2.5 text-sm font-bold text-white shadow-md"
+            >
+              <CircleHelp className="h-4 w-4" />
+              Tour
+            </button>
+          </div>
         }
         sidebar={(close, collapsed) => (
           <div className="flex h-full flex-col">
@@ -169,6 +182,9 @@ export function UserShell({
           </div>
         )}
       >
+        {activePage !== "conflicts" && (
+          <ConflictBanner pending={pending} onOpen={() => onNavigate("conflicts")} />
+        )}
         {children}
       </ConsoleFrame>
  
