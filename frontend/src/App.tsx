@@ -454,9 +454,9 @@ function App() {
           ) : activeAdminPage === "fabrics" ? (
             <AdminStreamsPage />
           ) : activeAdminPage === "calendar" ? (
-            <AdminCalendarPage />
+            <AdminCalendarPage key="admin-calendar" section="calendar" />
           ) : activeAdminPage === "bookings" ? (
-            <AdminCalendarPage />
+            <AdminCalendarPage key="admin-bookings" section="bookings" />
           ) : activeAdminPage === "calendar-configuration" ? (
             <CalendarConfigurationPage />
           ) : activeAdminPage === "conflicts" ? (
@@ -466,7 +466,10 @@ function App() {
           ) : activeAdminPage === "vm-inventory" ? (
             <AdminReadOnlyPage kind="inventory" />
           ) : isAdminResourcePage(activeAdminPage) ? (
-            <AdminManagementWorkspace page={activeAdminPage} />
+            <AdminManagementWorkspace
+              page={activeAdminPage}
+              onNavigate={setActiveAdminPage}
+            />
           ) : activeAdminPage === "profile" ? (
             <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
               <h2 className="text-xl font-bold text-slate-950">

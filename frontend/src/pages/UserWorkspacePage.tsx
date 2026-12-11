@@ -377,7 +377,7 @@ export function UserWorkspacePage({
   }
   const historical = (b: Booking) => b.endDate < key(new Date());
   if (page === "calendar") {
-    return <AdminCalendarPage viewer="USER" />;
+    return <AdminCalendarPage viewer="USER" section="calendar" />;
   }
   if (page === "profile")
     return (

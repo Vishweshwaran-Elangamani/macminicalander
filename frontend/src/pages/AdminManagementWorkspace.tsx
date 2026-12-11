@@ -16,6 +16,8 @@ import type { AdminResourcePage } from "../utils/adminPages";
 
 type AdminManagementWorkspaceProps = {
   page: AdminResourcePage;
+  /** Lets a Practice open its Streams page. */
+  onNavigate?: (page: "fabrics") => void;
 };
 
 type ApiObject = Record<string, unknown>;
@@ -176,12 +178,17 @@ function StatusBadge({
 
 export function AdminManagementWorkspace({
   page,
+  onNavigate,
 }: AdminManagementWorkspaceProps) {
   const config = configuration[page];
 
   const [items, setItems] = useState<ApiObject[]>([]);
 
   const [practices, setPractices] = useState<ApiObject[]>([]);
+  // Streams and bookings per Practice, shown as counts on the Practices list.
+  const [practiceStats, setPracticeStats] = useState<
+    Record<string, { streams: number; bookings: number }>
+  >({});
 
   const [projects, setProjects] = useState<ApiObject[]>([]);
 
@@ -259,6 +266,33 @@ export function AdminManagementWorkspace({
       }
 
       setItems(result[config.responseKey] || []);
+
+      if (page === "practices") {
+        try {
+          const streamResponse = await fetch("/api/admin/streams", {
+            credentials: "include",
+          });
+          if (streamResponse.ok) {
+            const streamData = (await streamResponse.json()) as {
+              streams?: Array<{
+                practiceId?: string;
+                status?: string;
+                activeBookingCount?: number;
+              }>;
+            };
+            const stats: Record<string, { streams: number; bookings: number }> = {};
+            for (const stream of streamData.streams || []) {
+              if (!stream.practiceId) continue;
+              const row = (stats[stream.practiceId] ||= { streams: 0, bookings: 0 });
+              row.streams += 1;
+              row.bookings += stream.activeBookingCount || 0;
+            }
+            setPracticeStats(stats);
+          }
+        } catch {
+          /* counts are optional; the list still loads without them */
+        }
+      }
 
       if (page !== "practices") {
         setPractices(await requestList("/api/admin/practices", "practices"));
@@ -684,9 +718,38 @@ export function AdminManagementWorkspace({
                     {itemTitle(item)}
                   </h3>
 
-                  <p className="mt-1 break-all text-sm text-slate-600">
-                    {itemSubtitle(item) || "-"}
-                  </p>
+                  {page === "practices" ? (
+                    <div className="mt-2 flex flex-wrap gap-2 text-xs font-semibold">
+                      <button
+                        type="button"
+                        title="Open this Practice's Streams"
+                        onClick={() => {
+                          try {
+                            sessionStorage.setItem(
+                              "fabric-control-streams-practice",
+                              readString(item, "practice_id"),
+                            );
+                          } catch {
+                            /* the Streams page then simply shows every Stream */
+                          }
+                          onNavigate?.("fabrics");
+                        }}
+                        className="rounded-full bg-violet-50 px-3 py-1 text-violet-800 underline-offset-2 hover:bg-violet-100 hover:underline"
+                      >
+                        {practiceStats[readString(item, "practice_id")]?.streams ?? 0} Streams →
+                      </button>
+                      <span className="rounded-full bg-pink-50 px-3 py-1 text-pink-800">
+                        {practiceStats[readString(item, "practice_id")]?.bookings ?? 0} Active bookings
+                      </span>
+                      {itemSubtitle(item) && (
+                        <span className="text-slate-600">{itemSubtitle(item)}</span>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="mt-1 break-all text-sm text-slate-600">
+                      {itemSubtitle(item) || "-"}
+                    </p>
+                  )}
 
                   {page === "templates" && (
                     <p className="mt-2 break-all font-mono text-xs text-slate-500">
