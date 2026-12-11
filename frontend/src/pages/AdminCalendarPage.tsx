@@ -304,9 +304,14 @@ function bookingHasEnded(endDate: string, endTime?: string) {
 const FILTER_CLASS = "h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700";
 
 type CalendarViewer = "ADMIN" | "USER";
-type AdminCalendarPageProps = { viewer?: CalendarViewer };
+type AdminCalendarPageProps = {
+  viewer?: CalendarViewer;
+  /** "calendar" shows only the calendar, "bookings" only the bookings list. */
+  section?: "calendar" | "bookings";
+};
 export function AdminCalendarPage({
   viewer = "ADMIN",
+  section,
 }: AdminCalendarPageProps) {
   useStreamColours();
   const isUserViewer = viewer === "USER";
@@ -323,7 +328,7 @@ export function AdminCalendarPage({
   );
   const now = new Date(),
     [tab, setTab] = useState<AdminPageTab>("records"),
-    [view, setView] = useState<"calendar" | "list">("calendar"),
+    [viewChoice, setView] = useState<"calendar" | "list">("calendar"),
     [mode, setMode] = useState<CalendarMode>(() =>
       typeof window !== "undefined" && window.innerWidth < 768 ? "day" : "week",
     ),
@@ -357,6 +362,10 @@ export function AdminCalendarPage({
     [endTime, setEndTime] = useState("18:00"),
     [openDates, setOpenDates] = useState(true),
     [message, setMessage] = useState("");
+  // The Common Calendar and Bookings pages share this component but must not
+  // look the same: each one is locked to its own view.
+  const view: "calendar" | "list" =
+    section === "bookings" ? "list" : section === "calendar" ? "calendar" : viewChoice;
   const [bookingPractice, setBookingPractice] = useState("");
 
   const [bookingStream, setBookingStream] = useState("");
@@ -1792,7 +1801,7 @@ export function AdminCalendarPage({
                 )}
               </div>
 
-              <div className="flex rounded-xl bg-slate-100 p-1 text-sm font-bold" role="tablist" aria-label="Calendar view">
+              <div className={`flex rounded-xl bg-slate-100 p-1 text-sm font-bold ${section === "bookings" ? "hidden" : ""}`} role="tablist" aria-label="Calendar view">
                 {(["month", "week", "day"] as const).map((m) => (
                   <button
                     key={m}
@@ -1918,7 +1927,7 @@ export function AdminCalendarPage({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />
-              <div className="flex h-10 rounded-lg border border-slate-200 bg-white p-1" role="group" aria-label="Calendar or list">
+              <div className={`h-10 rounded-lg border border-slate-200 bg-white p-1 ${section ? "hidden" : "flex"}`} role="group" aria-label="Calendar or list">
                 <button
                   type="button"
                   aria-label="Calendar view"

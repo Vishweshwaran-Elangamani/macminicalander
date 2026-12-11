@@ -139,6 +139,23 @@ export function AdminStreamsPage() {
   const [loading, setLoading] =
     useState(true)
 
+  // Bookings counted from the live calendar, so the Streams page reflects new
+  // bookings even when the Streams API count is stale.
+  const [liveBookings, setLiveBookings] =
+    useState<Record<string, number>>({})
+
+  // Set when the admin arrives from a Practice on the Practices page.
+  const [practiceFilter, setPracticeFilter] =
+    useState<string>(() => {
+      try {
+        const saved = sessionStorage.getItem('fabric-control-streams-practice') || ''
+        sessionStorage.removeItem('fabric-control-streams-practice')
+        return saved
+      } catch {
+        return ''
+      }
+    })
+
   const [submitting, setSubmitting] =
     useState(false)
 
@@ -148,9 +165,13 @@ export function AdminStreamsPage() {
   const [success, setSuccess] =
     useState('')
 
-  const loadData = useCallback(async () => {
-    setLoading(true)
-    setError('')
+  const loadData = useCallback(async (silent: boolean | unknown = false) => {
+    const quiet = silent === true
+
+    if (!quiet) {
+      setLoading(true)
+      setError('')
+    }
 
     try {
       const [
@@ -206,6 +227,51 @@ export function AdminStreamsPage() {
       setStreams(
         streamsData.streams || [],
       )
+
+      try {
+        const today = new Date()
+        const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+        const counts: Record<string, number> = {}
+        const seen = new Set<string>()
+
+        for (let step = 0; step < 3; step += 1) {
+          const when = new Date(today.getFullYear(), today.getMonth() + step, 1)
+          const calendarResponse = await fetch(
+            `/api/admin/full-calendar?year=${when.getFullYear()}&month=${when.getMonth() + 1}`,
+            { credentials: 'include' },
+          )
+
+          if (!calendarResponse.ok) continue
+
+          const calendar = await calendarResponse.json() as {
+            bookings?: Array<{
+              bookingId?: string
+              status?: string
+              endDate?: string
+              stream?: { streamId?: string }
+            }>
+          }
+
+          for (const booking of calendar.bookings || []) {
+            const streamKey = booking.stream?.streamId
+            if (
+              !streamKey ||
+              (booking.bookingId && seen.has(booking.bookingId)) ||
+              ['REMOVED_OPEN', 'CANCELLED', 'REJECTED'].includes(String(booking.status)) ||
+              String(booking.endDate || '') < todayKey
+            ) {
+              continue
+            }
+
+            if (booking.bookingId) seen.add(booking.bookingId)
+            counts[streamKey] = (counts[streamKey] || 0) + 1
+          }
+        }
+
+        setLiveBookings(counts)
+      } catch {
+        /* the Streams API count is still shown when the calendar is unavailable */
+      }
     } catch (requestError) {
       setError(
         requestError instanceof Error
@@ -229,6 +295,36 @@ export function AdminStreamsPage() {
       window.clearTimeout(timer)
     }
   }, [loadData])
+
+  // Keep booking counts current without a manual refresh.
+  useEffect(() => {
+    const refresh = () => void loadData(true)
+    const channel =
+      typeof BroadcastChannel !== 'undefined'
+        ? new BroadcastChannel('macmini-calendar-updates')
+        : null
+
+    window.addEventListener('macmini:calendar-updated', refresh)
+    window.addEventListener('focus', refresh)
+    channel?.addEventListener('message', refresh)
+    const timer = window.setInterval(refresh, 30000)
+
+    return () => {
+      window.removeEventListener('macmini:calendar-updated', refresh)
+      window.removeEventListener('focus', refresh)
+      channel?.removeEventListener('message', refresh)
+      channel?.close()
+      window.clearInterval(timer)
+    }
+  }, [loadData])
+
+  const shownStreams = practiceFilter
+    ? streams.filter(item => item.practiceId === practiceFilter)
+    : streams
+
+  function bookingCountOf(item: Stream) {
+    return Math.max(item.activeBookingCount || 0, liveBookings[item.streamId] || 0)
+  }
 
   function resetForm() {
     setPracticeId('')
@@ -484,21 +580,37 @@ export function AdminStreamsPage() {
         </div>
 
         <div className="border-b border-slate-200 p-5">
-          <button
-            type="button"
-            onClick={loadData}
-            className="flex h-11 items-center gap-2 rounded-lg border border-slate-300 px-4 font-bold text-slate-700"
-          >
-            <RefreshCw className="h-4 w-4" />
-            Refresh
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => void loadData()}
+              className="flex h-11 items-center gap-2 rounded-lg border border-slate-300 px-4 font-bold text-slate-700"
+            >
+              <RefreshCw className="h-4 w-4" />
+              Refresh
+            </button>
+
+            <select
+              aria-label="Filter by Practice"
+              value={practiceFilter}
+              onChange={event => setPracticeFilter(event.target.value)}
+              className="h-11 rounded-lg border border-slate-300 bg-white px-3 font-semibold text-slate-700"
+            >
+              <option value="">All Practices</option>
+              {practices.map(practice => (
+                <option key={practice.practice_id} value={practice.practice_id}>
+                  {practice.name}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         {loading ? (
           <div className="p-12 text-center text-slate-500">
             Loading Streams...
           </div>
-        ) : streams.length === 0 ? (
+        ) : shownStreams.length === 0 ? (
           <div className="p-12 text-center">
             <Layers3 className="mx-auto h-10 w-10 text-slate-300" />
 
@@ -508,7 +620,7 @@ export function AdminStreamsPage() {
           </div>
         ) : (
           <div className="divide-y divide-slate-200">
-            {streams.map(stream => (
+            {shownStreams.map(stream => (
               <article
                 key={stream.streamId}
                 className="flex flex-col gap-4 p-5 lg:flex-row lg:items-center lg:justify-between"
@@ -544,7 +656,7 @@ export function AdminStreamsPage() {
                     {' '}
                     enabled VMs
                     {'  •  '}
-                    {stream.activeBookingCount}
+                    {bookingCountOf(stream)}
                     {' '}
                     active booking(s)
                   </p>
@@ -701,10 +813,7 @@ export function AdminStreamsPage() {
                     </p>
 
                     <p className="mt-1 text-xl font-bold">
-                      {
-                        selectedStream
-                          .activeBookingCount
-                      }
+                      {bookingCountOf(selectedStream)}
                     </p>
                   </div>
                 </div>
