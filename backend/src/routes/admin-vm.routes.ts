@@ -52,6 +52,22 @@ const vmInput = z.object({
   configuration_folder: z.string().trim().min(1).max(1000).optional(),
   terraformStatePath: z.string().trim().max(1000).nullable().optional(),
   terraform_state_path: z.string().trim().max(1000).nullable().optional(),
+  creationCommands: z.array(z.string().trim().min(1).max(2000)).min(1).max(10).optional(),
+  creation_commands: z.array(z.string().trim().min(1).max(2000)).min(1).max(10).optional(),
+
+  deletionCommands:
+    z.array(z.string().trim().min(1).max(2000))
+      .min(1).max(10).optional(),
+
+  deletion_commands:
+    z.array(z.string().trim().min(1).max(2000))
+      .min(1).max(10).optional(),
+
+
+
+
+
+
   enabled: z.boolean().optional(),
 });
 function streamDto(value: any) {
@@ -94,6 +110,12 @@ function vmDto(value: any) {
     terraform_folder: value.terraformFolder,
     terraformStatePath: value.terraformStatePath ?? null,
     terraform_state_path: value.terraformStatePath ?? null,
+    creationCommands: value.creationCommands ?? [],
+    creation_commands: value.creationCommands ?? [],
+
+    deletionCommands: value.deletionCommands ?? [],
+    deletion_commands: value.deletionCommands ?? [],
+
     enabled: value.enabled,
     createdAt: value.createdAt,
     updatedAt: value.updatedAt,
@@ -263,6 +285,16 @@ adminVmRouter.post("/approved-vms", async (request, response, next) => {
       terraformFolder,
       terraformStatePath:
         body.terraformStatePath ?? body.terraform_state_path ?? null,
+      creationCommands: body.creationCommands ?? body.creation_commands ?? [],
+
+      deletionCommands:
+        body.deletionCommands
+        ?? body.deletion_commands
+        ?? ["terraform destroy -auto-approve"],
+
+
+
+
       enabled: body.enabled ?? true,
       createdBy: actor(response).userId,
     });
@@ -351,6 +383,19 @@ adminVmRouter.put("/approved-vms/:id", async (request, response, next) => {
     )
       item.terraformStatePath =
         body.terraformStatePath ?? body.terraform_state_path ?? null;
+    if (body.creationCommands !== undefined || body.creation_commands !== undefined)
+      item.creationCommands = body.creationCommands ?? body.creation_commands ?? [];
+
+    if (
+      body.deletionCommands !== undefined
+      || body.deletion_commands !== undefined
+    ) {
+      item.deletionCommands =
+        body.deletionCommands
+        ?? body.deletion_commands
+        ?? [];
+    }
+
     if (body.enabled !== undefined) item.enabled = body.enabled;
     await item.save();
     const dto = vmDto(item);
@@ -391,3 +436,4 @@ adminVmRouter.delete("/approved-vms/:id", async (request, response, next) => {
     next(error);
   }
 });
+

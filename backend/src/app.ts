@@ -48,6 +48,7 @@ import { calendarMutationsRouter } from "./routes/calendar-mutations.routes.js";
 import { calendarConfigurationRouter } from "./routes/calendar-configuration.routes.js";
 import { teamHierarchyRouter } from "./routes/team-hierarchy.routes.js";
 import { conflictRequestRouter } from "./routes/conflict-request.routes.js";
+import { vmExecutionLogRouter } from "./routes/vm-execution-log.routes.js";
 
 export const app = express();
 
@@ -105,6 +106,7 @@ app.use(
 );
 
 app.use("/api", healthRouter);
+app.use("/api/vm-execution-logs", vmExecutionLogRouter);
 
 app.use("/api/setup", setupRouter);
 
@@ -203,4 +205,3 @@ app.use(
     });
   },
 );
-

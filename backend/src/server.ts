@@ -4,10 +4,12 @@ import { app } from "./app.js";
 import { connectDatabase } from "./config/database.js";
 import { environment } from "./config/environment.js";
 import { startConflictEscalationScheduler } from "./services/conflict-escalation.service.js";
+import { startVmBookingScheduler } from "./services/vm-booking-scheduler.service.js";
 
 async function start(): Promise<void> {
   await connectDatabase();
   startConflictEscalationScheduler();
+  startVmBookingScheduler();
 
   const server = createServer(app);
 

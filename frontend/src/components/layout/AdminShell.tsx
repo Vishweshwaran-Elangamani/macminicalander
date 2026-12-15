@@ -30,6 +30,7 @@ export type AdminPage =
   | 'bookings'
   | 'conflicts'
   | 'calendar-configuration'
+  | 'vm-creation'
   | 'vm-inventory'
   | 'logs'
   | 'profile'
@@ -55,6 +56,7 @@ const sectionOf: Record<string, string> = {
   'calendar-configuration': 'Calendar',
   bookings: 'Calendar',
   conflicts: 'Calendar',
+  'vm-creation': 'Operations',
   'vm-inventory': 'Operations',
   logs: 'Operations',
   profile: 'Account',
@@ -105,6 +107,11 @@ const navigation = [
     id: 'conflicts' as const,
     label: 'Conflict Requests',
     icon: Clock3,
+  },
+  {
+    id: 'vm-creation' as const,
+    label: 'VM Creation',
+    icon: Activity,
   },
   {
     id: 'vm-inventory' as const,

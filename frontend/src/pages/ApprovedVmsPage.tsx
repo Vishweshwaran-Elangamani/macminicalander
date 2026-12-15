@@ -44,6 +44,10 @@ type ApprovedVm = {
   vm_system_name: string;
   configuration_folder: string;
   state_file: string | null;
+  creationCommands?: string[];
+  creation_commands?: string[];
+  deletionCommands?: string[];
+  deletion_commands?: string[];
   enabled: number;
   practice_name: string;
   fabric_name: string;
@@ -72,7 +76,11 @@ type ApprovedVmApiRecord = {
   enabled?: boolean | number;
   practice_name?: string;
   fabric_name?: string;
-};
+
+  creationCommands?: string[];
+  creation_commands?: string[];
+  deletionCommands?: string[];
+  deletion_commands?: string[];};
 
 type FolderRoot = {
   name: string;
@@ -231,6 +239,12 @@ export function ApprovedVmsPage() {
 
   const [terraformFiles, setTerraformFiles] = useState<string[]>([]);
 
+  const [vmCommands, setVmCommands] = useState<string[]>([""]);
+
+  const [deletionCommands, setDeletionCommands] =
+    useState<string[]>([""]);
+
+
   const [loading, setLoading] = useState(true);
 
   const [submitting, setSubmitting] = useState(false);
@@ -374,7 +388,17 @@ export function ApprovedVmsPage() {
             vm.terraformStatePath ??
             null,
           enabled: vm.enabled === true || vm.enabled === 1 ? 1 : 0,
-          practice_name: String(
+          creationCommands: Array.isArray(vm.creationCommands)
+            ? vm.creationCommands.map(String)
+            : Array.isArray(vm.creation_commands)
+              ? vm.creation_commands.map(String)
+              : [],
+          creation_commands: Array.isArray(vm.creation_commands)
+            ? vm.creation_commands.map(String)
+            : Array.isArray(vm.creationCommands)
+              ? vm.creationCommands.map(String)
+              : [],
+                practice_name: String(
             vm.practice_name ??
               practiceLookup.get(practiceIdValue) ??
               "Unknown practice",
@@ -425,6 +449,8 @@ export function ApprovedVmsPage() {
     setSelectedFolder("");
     setStateFile("");
     setTerraformFiles([]);
+    setVmCommands([""]);
+    setDeletionCommands([""]);
     setFolderValidated(false);
     setFolderSelectionMode(null);
     setManualFolderPath(
@@ -696,6 +722,7 @@ export function ApprovedVmsPage() {
     setSelectedFolder("");
     setStateFile("");
     setTerraformFiles([]);
+    setVmCommands([""]);
     setFolderValidated(false);
     setPathInspection(null);
     setBrowserData(null);
@@ -740,6 +767,10 @@ export function ApprovedVmsPage() {
           display_name: configurationFolderName,
           expected_vm_name: registrationVmName,
           terraform_folder: configurationFolder,
+          creation_commands: vmCommands.map((command) => command.trim()).filter(Boolean),
+            deletion_commands: deletionCommands
+              .map(command => command.trim())
+              .filter(Boolean),
         }),
       });
 
@@ -782,7 +813,19 @@ export function ApprovedVmsPage() {
     setSelectedFolder(vm.configuration_folder);
     setStateFile(vm.state_file || "");
     setTerraformFiles([]);
+    const savedCommands = vm.creation_commands ?? vm.creationCommands ?? [];
+    setVmCommands(savedCommands.length ? savedCommands : [""]);
     setFolderValidated(true);
+
+    const savedDeletionCommands =
+      vm.deletion_commands ?? vm.deletionCommands ?? [];
+
+    setDeletionCommands(
+      savedDeletionCommands.length > 0
+        ? savedDeletionCommands
+        : [""]
+    );
+
     setActionDialog("edit");
   }
 
@@ -818,6 +861,10 @@ export function ApprovedVmsPage() {
             fabric_id: fabricId,
             exact_vm_name: exactVmName.trim(),
             configuration_folder: selectedFolder,
+            creation_commands: vmCommands.map((command) => command.trim()).filter(Boolean),
+            deletion_commands: deletionCommands
+              .map(command => command.trim())
+              .filter(Boolean),
           }),
         },
       );
@@ -860,23 +907,17 @@ export function ApprovedVmsPage() {
       const action = actionDialog;
 
       const response = await fetch(
-        "/api/admin/fabric-vms/" +
-          "approved-vms/" +
-          selectedVm.template_id +
-          "/" +
-          action,
+        `/api/admin/fabric-vms/approved-vms/${encodeURIComponent(selectedVm.template_id)}`,
         {
-          method: "POST",
+          method: "PUT",
           credentials: "include",
-          headers: {
-            "Content-Type": "application/json",
-          },
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
+            enabled: action === "enable",
             reason: actionReason.trim(),
           }),
         },
       );
-
       const data = await readResponse<ApiResponse>(response);
 
       if (!response.ok) {
@@ -998,6 +1039,13 @@ export function ApprovedVmsPage() {
                           <p className="mt-2 break-all font-mono text-xs text-slate-500">
                             {vm.configuration_folder}
                           </p>
+
+                          <details className="mt-3 rounded-lg border border-slate-200 bg-slate-50">
+                            <summary className="cursor-pointer p-2 text-xs font-bold text-slate-700">VM Commands ({(vm.creation_commands ?? vm.creationCommands ?? []).length})</summary>
+                            <div className="border-t border-slate-200 p-2">
+                              {(vm.creation_commands ?? vm.creationCommands ?? []).length === 0 ? <p className="text-xs text-slate-500">No commands configured.</p> : <ol className="space-y-1">{(vm.creation_commands ?? vm.creationCommands ?? []).map((command, index) => <li key={index} className="flex gap-2"><span className="text-xs font-bold text-slate-500">{index + 1}.</span><code className="break-all font-mono text-xs text-slate-700">{command}</code></li>)}</ol>}
+                            </div>
+                          </details>
                         </div>
 
                         <div className="flex flex-wrap items-center justify-end gap-2">
@@ -1341,7 +1389,103 @@ export function ApprovedVmsPage() {
                           </div>
                         )}
 
+                        
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-bold text-slate-800">VM Commands</p>
+                      <p className="mt-1 text-xs text-slate-500">Enter commands one by one in run order. Maximum 10.</p>
+                    </div>
+                    <button type="button" disabled={vmCommands.length >= 10} onClick={() => setVmCommands((current) => [...current, ""])} className="h-10 rounded-lg bg-slate-900 px-4 text-sm font-bold text-white disabled:opacity-40">Add Command</button>
+                  </div>
+                  <div className="mt-4 space-y-3">
+                    {vmCommands.map((command, index) => (
+                      <div key={index} className="flex items-start gap-2">
+                        <span className="flex h-11 w-7 items-center justify-center text-sm font-bold text-slate-500">{index + 1}.</span>
+                        <textarea required rows={2} maxLength={2000} value={command} onChange={(event) => setVmCommands((current) => current.map((item, commandIndex) => commandIndex === index ? event.target.value : item))} placeholder={`Enter command ${index + 1}`} className="min-h-11 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm" />
+                        <button type="button" disabled={vmCommands.length === 1} onClick={() => setVmCommands((current) => current.filter((_item, commandIndex) => commandIndex !== index))} className="h-11 rounded-lg border border-red-200 bg-white px-3 text-xs font-bold text-red-700 disabled:opacity-40">Remove</button>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="mt-3 text-right text-xs font-semibold text-slate-500">{vmCommands.length} / 10 commands</p>
+                </div>
+
+                <div className="rounded-xl border border-rose-200 bg-rose-50 p-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-bold text-slate-800">
+                        VM Deletion Commands
+                      </p>
+                      <p className="mt-1 text-xs text-slate-500">
+                        Commands run in order when the booking ends. Maximum 10.
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={deletionCommands.length >= 10}
+                      onClick={() =>
+                        setDeletionCommands(current =>
+                          [...current, ""]
+                        )
+                      }
+                      className="rounded-lg bg-rose-800 px-3 py-2 text-xs font-bold text-white disabled:opacity-40"
+                    >
+                      Add Command
+                    </button>
+                  </div>
+
+                  <div className="mt-4 space-y-3">
+                    {deletionCommands.map((command, index) => (
+                      <div key={index} className="flex items-start gap-2">
+                        <span className="flex h-11 w-7 items-center justify-center text-sm font-bold text-slate-500">
+                          {index + 1}.
+                        </span>
+
+                        <textarea
+                          required
+                          rows={2}
+                          maxLength={2000}
+                          value={command}
+                          onChange={event =>
+                            setDeletionCommands(current =>
+                              current.map((item, commandIndex) =>
+                                commandIndex === index
+                                  ? event.target.value
+                                  : item
+                              )
+                            )
+                          }
+                          placeholder={`Deletion command ${index + 1}`}
+                          className="min-h-11 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm"
+                        />
+
                         <button
+                          type="button"
+                          disabled={deletionCommands.length === 1}
+                          onClick={() =>
+                            setDeletionCommands(current =>
+                              current.filter(
+                                (_item, commandIndex) =>
+                                  commandIndex !== index
+                              )
+                            )
+                          }
+                          className="h-11 rounded-lg border border-red-200 bg-white px-3 text-xs font-bold text-red-700 disabled:opacity-40"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  <p className="mt-3 text-right text-xs font-semibold text-slate-500">
+                    {deletionCommands.length} / 10 deletion commands
+                  </p>
+                </div>
+
+
+                <button
                           disabled={
                             submitting ||
                             !practiceId ||
@@ -1428,6 +1572,11 @@ export function ApprovedVmsPage() {
                         <p className="mt-1 break-all font-mono text-sm text-slate-700">
                           {selectedVm.configuration_folder}
                         </p>
+                      </div>
+
+                      <div>
+                        <p className="text-xs font-bold uppercase tracking-wide text-slate-500">VM Commands</p>
+                        {(selectedVm.creation_commands ?? selectedVm.creationCommands ?? []).length === 0 ? <p className="mt-1 text-sm text-slate-500">No commands configured.</p> : <ol className="mt-2 space-y-2">{(selectedVm.creation_commands ?? selectedVm.creationCommands ?? []).map((command, index) => <li key={index} className="flex gap-2"><span className="text-xs font-bold text-slate-500">{index + 1}.</span><code className="min-w-0 flex-1 whitespace-pre-wrap break-all rounded bg-slate-950 p-2 text-xs text-emerald-300">{command}</code></li>)}</ol>}
                       </div>
 
                       <div>
@@ -1542,7 +1691,103 @@ export function ApprovedVmsPage() {
                         </div>
                       </div>
 
-                      <button
+                      
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-bold text-slate-800">VM Commands</p>
+                      <p className="mt-1 text-xs text-slate-500">Enter commands one by one in run order. Maximum 10.</p>
+                    </div>
+                    <button type="button" disabled={vmCommands.length >= 10} onClick={() => setVmCommands((current) => [...current, ""])} className="h-10 rounded-lg bg-slate-900 px-4 text-sm font-bold text-white disabled:opacity-40">Add Command</button>
+                  </div>
+                  <div className="mt-4 space-y-3">
+                    {vmCommands.map((command, index) => (
+                      <div key={index} className="flex items-start gap-2">
+                        <span className="flex h-11 w-7 items-center justify-center text-sm font-bold text-slate-500">{index + 1}.</span>
+                        <textarea required rows={2} maxLength={2000} value={command} onChange={(event) => setVmCommands((current) => current.map((item, commandIndex) => commandIndex === index ? event.target.value : item))} placeholder={`Enter command ${index + 1}`} className="min-h-11 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm" />
+                        <button type="button" disabled={vmCommands.length === 1} onClick={() => setVmCommands((current) => current.filter((_item, commandIndex) => commandIndex !== index))} className="h-11 rounded-lg border border-red-200 bg-white px-3 text-xs font-bold text-red-700 disabled:opacity-40">Remove</button>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="mt-3 text-right text-xs font-semibold text-slate-500">{vmCommands.length} / 10 commands</p>
+                </div>
+
+                <div className="rounded-xl border border-rose-200 bg-rose-50 p-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-bold text-slate-800">
+                        VM Deletion Commands
+                      </p>
+                      <p className="mt-1 text-xs text-slate-500">
+                        Commands run in order when the booking ends. Maximum 10.
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={deletionCommands.length >= 10}
+                      onClick={() =>
+                        setDeletionCommands(current =>
+                          [...current, ""]
+                        )
+                      }
+                      className="rounded-lg bg-rose-800 px-3 py-2 text-xs font-bold text-white disabled:opacity-40"
+                    >
+                      Add Command
+                    </button>
+                  </div>
+
+                  <div className="mt-4 space-y-3">
+                    {deletionCommands.map((command, index) => (
+                      <div key={index} className="flex items-start gap-2">
+                        <span className="flex h-11 w-7 items-center justify-center text-sm font-bold text-slate-500">
+                          {index + 1}.
+                        </span>
+
+                        <textarea
+                          required
+                          rows={2}
+                          maxLength={2000}
+                          value={command}
+                          onChange={event =>
+                            setDeletionCommands(current =>
+                              current.map((item, commandIndex) =>
+                                commandIndex === index
+                                  ? event.target.value
+                                  : item
+                              )
+                            )
+                          }
+                          placeholder={`Deletion command ${index + 1}`}
+                          className="min-h-11 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm"
+                        />
+
+                        <button
+                          type="button"
+                          disabled={deletionCommands.length === 1}
+                          onClick={() =>
+                            setDeletionCommands(current =>
+                              current.filter(
+                                (_item, commandIndex) =>
+                                  commandIndex !== index
+                              )
+                            )
+                          }
+                          className="h-11 rounded-lg border border-red-200 bg-white px-3 text-xs font-bold text-red-700 disabled:opacity-40"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  <p className="mt-3 text-right text-xs font-semibold text-slate-500">
+                    {deletionCommands.length} / 10 deletion commands
+                  </p>
+                </div>
+
+
+                <button
                         disabled={
                           submitting ||
                           !practiceId ||
@@ -1830,3 +2075,4 @@ export function ApprovedVmsPage() {
     </>
   );
 }
+

@@ -31,6 +31,7 @@ import {
 export type UserPage =
   | "dashboard"
   | "calendar"
+  | "vm-creation"
   | "bookings"
   | "conflicts"
   | "team"
@@ -79,6 +80,11 @@ const nav = [
   {
     id: "bookings" as const,
     label: "My Bookings",
+    icon: ListChecks,
+  },
+  {
+    id: "vm-creation" as const,
+    label: "VM Creation",
     icon: ListChecks,
   },
   {
@@ -198,4 +204,3 @@ export function UserShell({
     </>
   );
 }
- 

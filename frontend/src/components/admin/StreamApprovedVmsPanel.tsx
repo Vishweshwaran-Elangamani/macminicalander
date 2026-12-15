@@ -6,6 +6,10 @@ type ApprovedVm = {
   vmName: string;
   folderPath: string | null;
   statePath: string | null;
+  creationCommands?: string[];
+  deletionCommands?: string[];
+  deletion_commands?: string[];
+  creation_commands?: string[];
 };
 
 type StreamInformation = {
@@ -128,6 +132,10 @@ export function StreamApprovedVmsPanel({
                 vm.terraformStatePath ??
                 vm.terraform_state_path ??
                 null,
+              creationCommands:
+                vm.creationCommands ?? vm.creation_commands ?? [],
+              deletionCommands:
+                vm.deletionCommands ?? vm.deletion_commands ?? [],
             })),
           );
         })
@@ -236,6 +244,43 @@ export function StreamApprovedVmsPanel({
                 </p>
               </div>
 
+
+              <details className="mt-3 overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
+                <summary className="cursor-pointer list-none p-3 text-sm font-bold text-slate-800">VM Commands ({(vm.creationCommands ?? []).length})</summary>
+                <div className="border-t border-slate-200 p-3">
+                  {(vm.creationCommands ?? []).length === 0 ? <p className="text-xs text-slate-500">No commands configured.</p> : <ol className="space-y-2">{(vm.creationCommands ?? []).map((command, index) => <li key={index} className="flex gap-2"><span className="text-xs font-bold text-slate-500">{index + 1}.</span><code className="min-w-0 flex-1 whitespace-pre-wrap break-all rounded bg-slate-950 p-2 text-xs text-emerald-300">{command}</code></li>)}</ol>}
+                </div>
+              </details>
+
+
+              <details className="mt-3 overflow-hidden rounded-lg border border-rose-200 bg-rose-50">
+                <summary className="cursor-pointer p-3 text-sm font-bold text-slate-800">
+                  VM Deletion Commands ({(vm.deletionCommands ?? []).length})
+                </summary>
+
+                <div className="border-t border-rose-200 p-3">
+                  {(vm.deletionCommands ?? []).length === 0 ? (
+                    <p className="text-xs text-slate-500">
+                      No deletion commands configured.
+                    </p>
+                  ) : (
+                    <ol className="space-y-2">
+                      {(vm.deletionCommands ?? []).map((command, index) => (
+                        <li key={index} className="flex gap-2">
+                          <span className="text-xs font-bold text-slate-500">
+                            {index + 1}.
+                          </span>
+
+                          <code className="min-w-0 flex-1 whitespace-pre-wrap break-all rounded bg-slate-950 p-2 text-xs text-rose-300">
+                            {command}
+                          </code>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </div>
+              </details>
+
               {vm.statePath && (
                 <div className="mt-3">
                   <p className="text-xs font-bold uppercase text-slate-500">
@@ -254,3 +299,4 @@ export function StreamApprovedVmsPanel({
     </section>
   );
 }
+

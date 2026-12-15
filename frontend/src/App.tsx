@@ -23,6 +23,7 @@ import { AdminShell, type AdminPage } from "./components/layout/AdminShell";
 import { AdminManagementPage } from "./pages/AdminManagementPage";
 import { SystemErrorsPage } from "./pages/SystemErrorsPage";
 import { AuditLogsPage } from "./pages/AuditLogsPage";
+import { VmExecutionLogsPage } from "./pages/VmExecutionLogsPage";
 import { SystemControlPage } from "./pages/SystemControlPage";
 import { ChangePasswordPage } from "./pages/ChangePasswordPage";
 import { EmailConfigurationPage } from "./pages/EmailConfigurationPage";
@@ -419,6 +420,7 @@ function App() {
         title: "Conflict Requests",
         description: "Approve or reject conflicting booking requests.",
       },
+      "vm-creation": { title: "VM Creation", description: "Live Terraform provisioning and command status for bookings." },
       "vm-inventory": {
         title: "VM Inventory",
         description: "Review registered and legacy VM records.",
@@ -461,8 +463,10 @@ function App() {
             <CalendarConfigurationPage />
           ) : activeAdminPage === "conflicts" ? (
             <ConflictRequestsPage user={user} admin />
+          ) : activeAdminPage === "vm-creation" ? (
+            <VmExecutionLogsPage />
           ) : activeAdminPage === "logs" ? (
-            <AdminReadOnlyPage kind="logs" />
+            <VmExecutionLogsPage />
           ) : activeAdminPage === "vm-inventory" ? (
             <AdminReadOnlyPage kind="inventory" />
           ) : isAdminResourcePage(activeAdminPage) ? (
@@ -516,7 +520,9 @@ function App() {
           onNavigate={setActiveUserPage}
           onLogout={logout}
         >
-          {activeUserPage === "conflicts" ? (
+          {activeUserPage === "vm-creation" ? (
+            <VmExecutionLogsPage />
+          ) : activeUserPage === "conflicts" ? (
             <ConflictRequestsPage user={user} />
           ) : activeUserPage === "team" ? (
             <TeamHierarchyPage />

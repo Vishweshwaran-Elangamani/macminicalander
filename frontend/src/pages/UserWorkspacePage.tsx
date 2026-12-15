@@ -32,6 +32,10 @@ type Booking = {
   purpose: string;
   reason: string;
   status: string;
+  vmScheduledStartAt?: string | null;
+  vmScheduledEndAt?: string | null;
+  vmExecutionStatus?: string;
+
   createdAt: string;
   updatedAt: string;
 };
@@ -122,12 +126,16 @@ export function UserWorkspacePage({
   const [fullDay, setFullDay] = useState(true);
   const [startTime, setStartTime] = useState("09:00");
   const [endTime, setEndTime] = useState("18:00");
+  const [vmScheduleEnabled, setVmScheduleEnabled] = useState(false);
+  const [vmStartTime, setVmStartTime] = useState("09:00");
+  const [vmEndTime, setVmEndTime] = useState("18:00");
   const [purpose, setPurpose] = useState("");
   const [reason, setReason] = useState("");
   const [message, setMessage] = useState("");
   const [messageOk, setMessageOk] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [vmTarget, setVmTarget] = useState<Booking | null>(null);
   const [cancelTarget, setCancelTarget] = useState<Booking | null>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [cancelError, setCancelError] = useState("");
@@ -305,6 +313,11 @@ export function UserWorkspacePage({
       setMessage("The end time must be after the start time.");
       return;
     }
+    if (!selected && vmScheduleEnabled && (vmStartTime < (fullDay ? "00:00" : startTime) || vmEndTime > (fullDay ? "23:59" : endTime) || vmStartTime >= vmEndTime)) {
+      setMessageOk(false);
+      setMessage("VM start/end times are required and must be inside the booking interval.");
+      return;
+    }
     setBusy(true);
     setMessage("");
     try {
@@ -312,6 +325,9 @@ export function UserWorkspacePage({
         practice_id: practice,
         stream_id: stream,
         template_id: vm,
+        vm_schedule_enabled: vmScheduleEnabled,
+        vm_start_time: vmScheduleEnabled ? vmStartTime : undefined,
+        vm_end_time: vmScheduleEnabled ? vmEndTime : undefined,
         start_date: start,
         end_date: end,
         start_time: fullDay ? "00:00" : startTime,
@@ -344,6 +360,13 @@ export function UserWorkspacePage({
       setBusy(false);
     }
   }
+    async function updateVmSchedule() {
+      if(!vmTarget)return;
+      setBusy(true);
+      try {const response=await fetch(`/api/user/bookings/${vmTarget.bookingId}/vm-schedule`,{method:"PUT",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({vm_schedule_enabled:vmScheduleEnabled,vm_start_time:vmStartTime,vm_end_time:vmEndTime})});const data=await json(response);setVmTarget(null);setMessageOk(true);setMessage(data.message||"VM schedule saved.");await load()}
+      catch(e){setMessageOk(false);setMessage(e instanceof Error?e.message:"VM scheduling failed.")}
+      finally{setBusy(false)}
+    }
   function askCancel(b: Booking) {
     setCancelTarget(b);
     setCancelReason("");
@@ -624,6 +647,7 @@ export function UserWorkspacePage({
               {!historical(b) &&
                 !["CANCELLED", "REJECTED"].includes(b.status) && (
                   <div className="mt-4 flex gap-2">
+                      {["SKIPPED","PENDING"].includes(b.vmExecutionStatus??"SKIPPED") && <button onClick={()=>{setVmTarget(b);setVmScheduleEnabled(Boolean(b.vmScheduledStartAt));setVmStartTime(b.vmScheduledStartAt?new Date(b.vmScheduledStartAt).toTimeString().slice(0,5):b.startTime);setVmEndTime(b.vmScheduledEndAt?new Date(b.vmScheduledEndAt).toTimeString().slice(0,5):b.endTime)}} className="rounded border border-indigo-300 px-4 py-2 font-bold text-indigo-700">{b.vmScheduledStartAt?"Change VM Schedule":"Schedule VM"}</button>}
                     <button
                       onClick={() => reset(b)}
                       className="rounded border border-blue-300 px-4 py-2 font-bold text-blue-700"
@@ -764,6 +788,28 @@ export function UserWorkspacePage({
               />
               <b>Full Day</b>
             </label>
+            {!selected && <section className="mt-4 rounded-xl border border-blue-200 bg-blue-50 p-4">
+              
+<label className="flex items-center gap-3 font-bold text-slate-900">
+  <input
+    type="checkbox"
+    checked={vmScheduleEnabled}
+    onChange={event =>
+      setVmScheduleEnabled(event.target.checked)
+    }
+    className="h-4 w-4"
+  />
+  Schedule VM during this booking (optional)
+</label>
+
+              <p className="text-xs text-slate-600">VM times are independent of the booking time and must remain inside it.</p>
+              {vmScheduleEnabled && (
+<div className="mt-3 grid grid-cols-2 gap-3">
+                <label>VM Start Time<input required type="time" value={vmStartTime} min={fullDay ? "00:00" : startTime} max={fullDay ? "23:59" : endTime} onChange={e => setVmStartTime(e.target.value)} className="mt-1 h-11 w-full rounded border px-2" /></label>
+                <label>VM End Time<input required type="time" value={vmEndTime} min={fullDay ? "00:00" : startTime} max={fullDay ? "23:59" : endTime} onChange={e => setVmEndTime(e.target.value)} className="mt-1 h-11 w-full rounded border px-2" /></label>
+              </div>
+)}
+            </section>}
             {!fullDay && (
               <div className="mt-4 grid grid-cols-2 gap-4">
                 <label>
@@ -816,6 +862,7 @@ export function UserWorkspacePage({
           </div>
         </div>
       )}
+        {vmTarget && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"><section className="w-full max-w-lg rounded-xl bg-white p-6"><h2 className="text-xl font-bold">Schedule VM</h2><p className="mt-2 text-sm">{vmTarget.startDate}: {vmTarget.startTime} to {vmTarget.endTime}</p><label className="mt-4 flex gap-2"><input type="checkbox" checked={vmScheduleEnabled} onChange={e=>setVmScheduleEnabled(e.target.checked)}/> Enable VM scheduling</label>{vmScheduleEnabled&&<div className="mt-3 grid grid-cols-2 gap-3"><label>VM Start<input type="time" value={vmStartTime} min={vmTarget.startTime} max={vmTarget.endTime} onChange={e=>setVmStartTime(e.target.value)} className="mt-1 w-full rounded border p-2"/></label><label>VM End<input type="time" value={vmEndTime} min={vmStartTime} max={vmTarget.endTime} onChange={e=>setVmEndTime(e.target.value)} className="mt-1 w-full rounded border p-2"/></label></div>}<div className="mt-5 flex gap-3"><button onClick={()=>setVmTarget(null)} className="rounded border px-4 py-2">Cancel</button><button disabled={busy} onClick={()=>void updateVmSchedule()} className="rounded bg-indigo-700 px-4 py-2 font-bold text-white">Save VM Schedule</button></div></section></div>}
       {cancelTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <div

@@ -23,6 +23,7 @@ import {
 } from "../models/user-workspace.models.js";
 import { writeAuditLog } from "../services/audit.service.js";
 import { processConflictEscalations } from "../services/conflict-escalation.service.js";
+import { sendApplicationEmail } from "../services/application-email.service.js";
 
 export const conflictRequestRouter = Router();
 type Actor = { userId: string; fullName: string; email: string; role: string };
@@ -228,11 +229,22 @@ async function transfer(item: any) {
   });
   if (!booking) throw new Error("The occupied booking is no longer active.");
   const now = new Date();
+  const requestedStartAt = new Date(`${item.requestedDate}T${item.requestedStartTime}:00`);
+  const requestedEndAt = new Date(`${item.requestedDate}T${item.requestedEndTime}:00`);
+  if (now >= requestedEndAt) {
+    throw new Error("The requested interval has already ended.");
+  }
   let approvedStart = item.requestedStartTime;
-  if (item.requestedDate === localDate()) {
-    const current = now.getHours() * 60 + now.getMinutes();
-    if (mins(approvedStart) < current)
-      approvedStart = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  if (now > requestedStartAt) {
+    const effectiveStart = new Date(now);
+    if (effectiveStart.getSeconds() !== 0 || effectiveStart.getMilliseconds() !== 0) {
+      effectiveStart.setMinutes(effectiveStart.getMinutes() + 1);
+    }
+    effectiveStart.setSeconds(0, 0);
+    if (effectiveStart >= requestedEndAt) {
+      throw new Error("No remaining booking time is available for approval.");
+    }
+    approvedStart = `${String(effectiveStart.getHours()).padStart(2, "0")}:${String(effectiveStart.getMinutes()).padStart(2, "0")}`;
   }
   if (mins(approvedStart) >= mins(item.requestedEndTime))
     throw new Error("The requested interval has already ended.");
@@ -458,6 +470,7 @@ conflictRequestRouter.post(
         1,
         Math.min(priority.responseMinutes, available),
       );
+      const escalationDueAt = new Date(now.getTime() + effective * 60_000);
       if (
         await ConflictRequestModel.exists({
           bookingId: b.bookingId,
@@ -497,7 +510,10 @@ conflictRequestRouter.post(
           notes: b.notes,
           ...rec,
           status: "PENDING_TEAM",
-          escalateAt: new Date(now.getTime() + effective * 60000),
+          receivedAt: now,
+          requestedStartAt: startAt,
+          escalationDueAt,
+          escalateAt: escalationDueAt,
           expiresAt: endAt,
           history: [
             {
@@ -630,16 +646,24 @@ async function decide(
       });
       return;
     }
-    const now = new Date();
-    const requestStart = item.requestedStartAt ? new Date(item.requestedStartAt) : new Date(`${item.requestedDate}T${item.requestedStartTime}:00`);
-    const requestEnd = new Date(`${item.requestedDate}T${item.requestedEndTime}:00`);
-    const isLateApproval = admin && b.decision === "APPROVED" && now >= requestStart;
-    if (isLateApproval && now >= requestEnd) {
-      r.status(409).json({ detail: "The requested interval has already ended and cannot be approved.", code: "REQUEST_INTERVAL_ENDED" });
+    const decisionTime = new Date();
+    const requestedStart = item.requestedStartAt
+      ? new Date(item.requestedStartAt)
+      : new Date(`${item.requestedDate}T${item.requestedStartTime}:00`);
+    const requestedEnd = new Date(`${item.requestedDate}T${item.requestedEndTime}:00`);
+    const lateAdminApproval = admin && b.decision === "APPROVED" && decisionTime >= requestedStart;
+    if (b.decision === "APPROVED" && decisionTime >= requestedEnd) {
+      r.status(409).json({
+        code: "REQUEST_INTERVAL_ENDED",
+        detail: "The requested booking end time has passed. Approval is no longer available.",
+      });
       return;
     }
-    if (isLateApproval && !b.lateApprovalAcknowledged) {
-      r.status(422).json({ detail: "The requested start time has passed. Acknowledge the warning before approving the remaining time.", code: "LATE_APPROVAL_ACKNOWLEDGEMENT_REQUIRED" });
+    if (lateAdminApproval && !b.lateApprovalAcknowledged) {
+      r.status(422).json({
+        code: "LATE_APPROVAL_ACKNOWLEDGEMENT_REQUIRED",
+        detail: "The requested booking has already started. Check the acknowledgment before approving the remaining time.",
+      });
       return;
     }
     let approvedReservationId: null | string = null;
@@ -647,15 +671,19 @@ async function decide(
     item.status = b.decision;
     item.decision = b.decision;
     item.decisionNote = b.note;
-    item.decidedAt = new Date();
+    item.decidedAt = decisionTime;
+    item.resolvedAt = decisionTime;
+    item.closedAt = decisionTime;
     item.decidedByUserId = a.userId;
     item.approvedReservationId = approvedReservationId;
     item.history.push({
       action: b.decision,
       actorUserId: a.userId,
       actorRole: a.role,
-      note: b.note,
-      at: new Date(),
+      note: lateAdminApproval
+        ? `${b.note} [Admin acknowledged that the booking had started; only remaining time approved.]`
+        : b.note,
+      at: decisionTime,
     });
     await item.save();
     r.json({

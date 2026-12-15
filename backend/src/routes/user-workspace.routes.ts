@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { resolveVmSchedule } from "../services/vm-schedule-validation.service.js";
 import { Router, type Response } from "express";
+import { existingBookingVmRouter } from "../services/existing-booking-vm.service.js";
 import { z } from "zod";
 import {
   requireAuthenticatedUser,
@@ -18,8 +20,10 @@ import {
 } from "../models/user-workspace.models.js";
 import { CalendarConfigurationModel } from "../models/calendar-configuration.model.js";
 import { writeAuditLog } from "../services/audit.service.js";
+import { sendApplicationEmail } from "../services/application-email.service.js";
 
 export const userWorkspaceRouter = Router();
+userWorkspaceRouter.use("/bookings", existingBookingVmRouter);
 userWorkspaceRouter.use(requireAuthenticatedUser, requireUser);
 export const calendarStreamOptionsRouter = Router();
 calendarStreamOptionsRouter.use(requireAuthenticatedUser);
@@ -119,6 +123,9 @@ function bookingDto(value: any) {
     sourceConflictRequestId: value.sourceConflictRequestId ?? null,
     conflictRequestLocked: Boolean(value.sourceConflictRequestId),
     conflictRequestLockedReason: value.sourceConflictRequestId ? "This interval was assigned through an approved conflict request and cannot be requested again." : null,
+      vmScheduledStartAt: value.vmScheduledStartAt ?? null,
+      vmScheduledEndAt: value.vmScheduledEndAt ?? null,
+      vmExecutionStatus: value.vmExecutionStatus ?? "SKIPPED",
     createdAt: value.createdAt,
     updatedAt: value.updatedAt,
   };
@@ -723,6 +730,11 @@ calendarStreamOptionsRouter.get("/:streamId", async (req, res, next) => {
       expected_vm_name: template.expectedVmName ?? null,
       terraformFolder: template.terraformFolder ?? null,
       terraform_folder: template.terraformFolder ?? null,
+      creationCommands: template.creationCommands ?? [],
+      creation_commands: template.creationCommands ?? [],
+
+      deletionCommands: template.deletionCommands ?? [],
+      deletion_commands: template.deletionCommands ?? [],
       enabled: template.enabled,
     }));
 
@@ -1422,6 +1434,79 @@ userWorkspaceRouter.post("/bookings", async (req, res, next) => {
       }
     }
 
+
+
+    // Automatically use the Approved VM configured
+    // by Admin for this Practice and Stream.
+
+    const configuredVms = await TemplateModel.find({
+      practiceId,
+      streamId,
+      enabled: true,
+    }).lean();
+
+    if (configuredVms.length === 0) {
+      res.status(422).json({
+        detail:
+          "No enabled Approved VM is configured for this Practice and Stream.",
+      });
+      return;
+    }
+
+    if (configuredVms.length > 1) {
+      res.status(422).json({
+        detail:
+          "Multiple Approved VMs are configured for this Stream. "
+          + "An administrator must configure a default VM.",
+      });
+      return;
+    }
+
+    const configuredVm = configuredVms[0];
+
+    if (!configuredVm) {
+      res.status(422).json({
+        detail:
+          "No Approved VM is configured for this Practice and Stream.",
+      });
+      return;
+    }
+
+    if (!configuredVm.terraformFolder?.trim()) {
+      res.status(422).json({
+        detail:
+          "Terraform configuration folder is missing.",
+      });
+      return;
+    }
+
+    const commands = configuredVm.creationCommands ?? [];
+
+    if (
+      !Array.isArray(commands)
+      || commands.length === 0
+      || commands.length > 10
+    ) {
+      res.status(422).json({
+        detail:
+          "Approved VM commands are missing or invalid.",
+      });
+      return;
+    }
+
+    const selectedApprovedVmIds = [
+      configuredVm.templateId,
+    ];
+
+    const vmEnabled = rawBody.vm_schedule_enabled === true || rawBody.vmScheduleEnabled === true;
+    let vmSchedules: Array<{ start: Date; end: Date }> = [];
+    try {
+      vmSchedules = vmEnabled ? slots.map(slot => resolveVmSchedule(rawBody, slot)) : [];
+    } catch (error) {
+      res.status(422).json({ detail: error instanceof Error ? error.message : "Invalid VM schedule." });
+      return;
+    }
+
     const batchId = randomUUID();
     const createdBookings = [];
 
@@ -1429,7 +1514,7 @@ userWorkspaceRouter.post("/bookings", async (req, res, next) => {
      * Store one reservation for each date because each date can
      * have a different time. All reservations share one batch ID.
      */
-    for (const slot of slots) {
+    for (const [slotIndex, slot] of slots.entries()) {
       const created = await ReservationModel.create({
         reservationId: randomUUID(),
         bookingBatchId: batchId,
@@ -1444,7 +1529,10 @@ userWorkspaceRouter.post("/bookings", async (req, res, next) => {
         fullDay: slot.fullDay,
         reason,
         status: "CONFIRMED",
-        approvedVmIds: [],
+        approvedVmIds: selectedApprovedVmIds,
+        vmScheduledStartAt: vmSchedules[slotIndex]?.start,
+        vmScheduledEndAt: vmSchedules[slotIndex]?.end,
+        vmExecutionStatus: vmEnabled ? "PENDING" : "SKIPPED",
       });
 
       createdBookings.push(created.toObject());

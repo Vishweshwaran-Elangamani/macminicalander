@@ -37,6 +37,8 @@ export async function processConflictEscalations(
         $set: {
           status: "EXPIRED",
           decidedAt: now,
+          resolvedAt: now,
+          closedAt: now,
           decisionNote: "Requested end time reached before resolution.",
         },
         $push: {

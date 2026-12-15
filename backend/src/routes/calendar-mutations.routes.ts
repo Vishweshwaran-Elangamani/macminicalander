@@ -1,4 +1,5 @@
 import { Router, type Response } from "express";
+import { existingBookingVmRouter } from "../services/existing-booking-vm.service.js";
 import {
   requireAuthenticatedUser,
   requireAdmin,
@@ -13,6 +14,7 @@ import { UserModel } from "../models/user.model.js";
 import { writeAuditLog } from "../services/audit.service.js";
 
 export const calendarMutationsRouter = Router();
+calendarMutationsRouter.use("/admin/full-calendar/bookings", existingBookingVmRouter);
 type Actor = { userId: string; fullName?: string; email: string; role: string };
 const actor = (response: Response) => response.locals.currentUser as Actor;
 const value = (body: any, ...keys: string[]) => {
@@ -91,7 +93,10 @@ async function hydratedDto(item: any) {
       creatorRole === "ADMIN" || creatorRole === "SUPERADMIN" || adminTeam,
     removedAt: item.removedAt ?? null,
     removedOpenForBooking: item.removedOpenForBooking ?? null,
-    vms: [],
+      vmScheduledStartAt: item.vmScheduledStartAt ?? null,
+      vmScheduledEndAt: item.vmScheduledEndAt ?? null,
+      vmExecutionStatus: item.vmExecutionStatus ?? "SKIPPED",
+      vms: [],
     overrideHistory: item.overrideHistory ?? [],
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,

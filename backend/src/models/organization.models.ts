@@ -77,6 +77,10 @@ const templateSchema = new Schema(
         "terraform plan",
         "terraform apply",
       ],
+      validate: {
+        validator: (commands: string[]) => commands.length <= 10,
+        message: "Maximum 10 VM commands are allowed.",
+      },
     },
 
     deletionCommands: {
@@ -139,3 +143,4 @@ export const ProjectModel = model("Project", projectSchema);
 export const StreamModel = model("Stream", streamSchema);
 export const TemplateModel = model("ApprovedVm", templateSchema);
 export const CalendarPurposeModel = model("CalendarPurpose", purposeSchema);
+

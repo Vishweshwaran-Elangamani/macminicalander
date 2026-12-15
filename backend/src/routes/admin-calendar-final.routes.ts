@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { resolveVmSchedule } from "../services/vm-schedule-validation.service.js";
 import { Router, type Response } from "express";
 import {
   requireAuthenticatedUser,
@@ -494,14 +495,82 @@ async function create(req: any, res: any, next: any, team = false) {
       }
     }
 
-    const templateIds = [
-      ...new Set(
-        [
-          ...(Array.isArray(body.template_ids) ? body.template_ids : []),
-          ...(Array.isArray(body.templateIds) ? body.templateIds : []),
-        ].map(String),
-      ),
-    ];
+
+    // Automatically resolve the Approved VM configured
+    // for the selected Practice and Stream.
+    //
+    // Users do not select a VM or Terraform command.
+
+    let templateIds: string[] = [];
+
+    if (!team && bookingType !== "ADMIN_TEAM") {
+      const configuredVms = await TemplateModel.find({
+        practiceId,
+        streamId,
+        enabled: true,
+      }).lean();
+
+      if (configuredVms.length === 0) {
+        res.status(422).json({
+          detail:
+            "No enabled Approved VM is configured for this Practice and Stream.",
+        });
+        return;
+      }
+
+      if (configuredVms.length > 1) {
+        res.status(422).json({
+          detail:
+            "Multiple Approved VMs are configured for this Stream. "
+            + "An administrator must configure the default VM "
+            + "before automatic provisioning can be enabled.",
+        });
+        return;
+      }
+
+      const configuredVm = configuredVms[0];
+
+      if (!configuredVm) {
+        res.status(422).json({
+          detail:
+            "No Approved VM is configured for this Practice and Stream.",
+        });
+        return;
+      }
+
+      if (!configuredVm.terraformFolder?.trim()) {
+        res.status(422).json({
+          detail:
+            "The Approved VM does not have a configured Terraform folder.",
+        });
+        return;
+      }
+
+      const commands = configuredVm.creationCommands ?? [];
+
+      if (
+        !Array.isArray(commands)
+        || commands.length === 0
+        || commands.length > 10
+      ) {
+        res.status(422).json({
+          detail:
+            "The Approved VM must have between 1 and 10 commands.",
+        });
+        return;
+      }
+
+      templateIds = [configuredVm.templateId];
+    }
+
+    const vmEnabled = body.vm_schedule_enabled === true || body.vmScheduleEnabled === true;
+    let vmSchedules: Array<{ start: Date; end: Date }> = [];
+    try {
+      vmSchedules = team || bookingType === "ADMIN_TEAM" ? [] : vmEnabled ? slots.map(slot => resolveVmSchedule(body, slot)) : [];
+    } catch (error) {
+      res.status(422).json({ detail: error instanceof Error ? error.message : "Invalid VM schedule." });
+      return;
+    }
 
     const batchId = randomUUID();
     const createdItems = [];
@@ -510,7 +579,7 @@ async function create(req: any, res: any, next: any, team = false) {
      * Store one reservation for each date because every date
      * may have a different Start Time and End Time.
      */
-    for (const slot of slots) {
+    for (const [slotIndex, slot] of slots.entries()) {
       const created = await ReservationModel.create({
         reservationId: randomUUID(),
         bookingBatchId: batchId,
@@ -527,6 +596,9 @@ async function create(req: any, res: any, next: any, team = false) {
         status:
           team || bookingType === "ADMIN_TEAM" ? "ADMIN_TEAM" : "ADMIN_BOOKING",
         approvedVmIds: templateIds,
+        vmScheduledStartAt: vmSchedules[slotIndex]?.start,
+        vmScheduledEndAt: vmSchedules[slotIndex]?.end,
+        vmExecutionStatus: vmEnabled ? "PENDING" : "SKIPPED",
       });
 
       createdItems.push(created.toObject());

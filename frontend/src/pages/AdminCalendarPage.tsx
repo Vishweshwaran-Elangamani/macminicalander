@@ -31,6 +31,10 @@ import {
 import { PageLog } from "../components/admin/PageLog";
 type VM = { templateId: string; vmName: string };
 type B = {
+  vmScheduledStartAt?: string | null;
+  vmScheduledEndAt?: string | null;
+  vmExecutionStatus?: string;
+
   bookingId: string;
   createdBy?: { fullName: string; email: string; role: string };
   bookedBy?: { fullName: string; email: string };
@@ -45,8 +49,8 @@ type B = {
   startTime?: string | null;
   endTime?: string | null;
   fullDay?: boolean;
-  status: string;
-  reason: string | null;
+    status: string;
+    reason: string | null;
   decisionReason: string | null;
   isAdminBooking: boolean;
   removedAt: string | null;
@@ -360,6 +364,9 @@ export function AdminCalendarPage({
     [purpose, setPurpose] = useState(""),
     [startTime, setStartTime] = useState("09:00"),
     [endTime, setEndTime] = useState("18:00"),
+    [vmScheduleEnabled, setVmScheduleEnabled] = useState(false),
+    [vmStartTime, setVmStartTime] = useState("09:00"),
+    [vmEndTime, setVmEndTime] = useState("18:00"),
     [openDates, setOpenDates] = useState(true),
     [message, setMessage] = useState("");
   // The Common Calendar and Bookings pages share this component but must not
@@ -367,10 +374,14 @@ export function AdminCalendarPage({
   const view: "calendar" | "list" =
     section === "bookings" ? "list" : section === "calendar" ? "calendar" : viewChoice;
   const [bookingPractice, setBookingPractice] = useState("");
+  const [vmScheduleDialog, setVmScheduleDialog] = useState(false);
 
   const [bookingStream, setBookingStream] = useState("");
 
-  const [, setUserVmOptions] = useState<Record<string, VM[]>>({});
+  const [, setUserVmOptions] =
+    useState<Record<string, VM[]>>({});
+
+
 
   const [fullDay, setFullDay] = useState(true);
 
@@ -1099,6 +1110,25 @@ export function AdminCalendarPage({
     setDialog(target);
   }
 
+    function openVmSchedule(booking: B) {
+      setSelected(booking);
+      setVmScheduleEnabled(Boolean(booking.vmScheduledStartAt));
+      setVmStartTime(booking.vmScheduledStartAt ? new Date(booking.vmScheduledStartAt).toTimeString().slice(0,5) : (booking.startTime || "09:00"));
+      setVmEndTime(booking.vmScheduledEndAt ? new Date(booking.vmScheduledEndAt).toTimeString().slice(0,5) : (booking.endTime || "18:00"));
+      setMessage("");
+      setVmScheduleDialog(true);
+    }
+    async function saveVmSchedule() {
+      if(!selected)return;
+      setSubmitting(true);
+      try {
+        const response=await fetch(`/api/${isUserViewer ? "user/bookings" : "admin/full-calendar/bookings"}/${selected.bookingId}/vm-schedule`,{method:"PUT",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({vm_schedule_enabled:vmScheduleEnabled,vm_start_time:vmStartTime,vm_end_time:vmEndTime})});
+        const data=await response.json();
+        if(!response.ok)throw new Error(data.detail || "Unable to update VM schedule.");
+        setVmScheduleDialog(false);setSelected(null);setMessage("");lastCalendarLoadKey.current="";await load();
+      }catch(e){setMessage(e instanceof Error?e.message:"Unable to schedule VM.")}
+      finally{setSubmitting(false)}
+    }
   function openBookingAction(nextAction: "override" | "remove") {
     if (!selected) {
       return;
@@ -1468,6 +1498,10 @@ export function AdminCalendarPage({
           setMessage("Select a Stream.");
           return;
         }
+        if (!selected && vmScheduleEnabled && (vmStartTime < (fullDay ? "00:00" : startTime) || vmEndTime > (fullDay ? "23:59" : endTime) || vmStartTime >= vmEndTime)) {
+          setMessage("VM schedule must fit inside the booked time, with start before end.");
+          return;
+        }
         if (isUserViewer) {
           url = selected
             ? `/api/user/bookings/${selected.bookingId}`
@@ -1477,6 +1511,9 @@ export function AdminCalendarPage({
             practice_id: bookingPractice,
             stream_id: bookingStream,
             purpose,
+            vm_schedule_enabled: vmScheduleEnabled,
+        vm_start_time: vmScheduleEnabled ? vmStartTime : undefined,
+            vm_end_time: vmScheduleEnabled ? vmEndTime : undefined,
             start_date: start,
             end_date: end,
             start_time: fullDay ? "00:00" : startTime,
@@ -1498,6 +1535,9 @@ export function AdminCalendarPage({
             practice_id: bookingPractice,
             stream_id: bookingStream,
             template_ids: [],
+            vm_schedule_enabled: vmScheduleEnabled,
+        vm_start_time: vmScheduleEnabled ? vmStartTime : undefined,
+            vm_end_time: vmScheduleEnabled ? vmEndTime : undefined,
             start_date: start,
             end_date: end,
             start_time: fullDay ? "00:00" : startTime,
@@ -2094,6 +2134,7 @@ export function AdminCalendarPage({
               </div>
             )}
           </section>
+            {vmScheduleDialog && selected && <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 p-4"><section className="w-full max-w-lg rounded-xl bg-white p-6"><h2 className="text-xl font-bold">Schedule VM for Booking</h2><p className="mt-2 text-sm">Booking: {selected.startDate} {selected.startTime} to {selected.endTime}</p><label className="mt-4 flex gap-2"><input type="checkbox" checked={vmScheduleEnabled} onChange={e=>setVmScheduleEnabled(e.target.checked)}/> Enable VM scheduling</label>{vmScheduleEnabled && <div className="mt-4 grid grid-cols-2 gap-3"><label>VM Start<input type="time" value={vmStartTime} min={selected.startTime ?? "00:00"} max={selected.endTime ?? "23:59"} onChange={e=>setVmStartTime(e.target.value)} className="mt-1 w-full rounded border p-2"/></label><label>VM End<input type="time" value={vmEndTime} min={vmStartTime} max={selected.endTime ?? "23:59"} onChange={e=>setVmEndTime(e.target.value)} className="mt-1 w-full rounded border p-2"/></label></div>}{message && <p role="alert" className="mt-3 text-red-700">{message}</p>}<div className="mt-5 flex gap-3"><button type="button" onClick={()=>{setVmScheduleDialog(false);setMessage("")}} className="rounded border px-4 py-2">Cancel</button><button type="button" disabled={submitting} onClick={()=>void saveVmSchedule()} className="rounded bg-indigo-700 px-4 py-2 font-bold text-white">Save VM Schedule</button></div></section></div>}
           {selected && dialog !== "action" && (
             <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4">
               <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded bg-white p-6">
@@ -2143,7 +2184,49 @@ export function AdminCalendarPage({
                     <b>Reason:</b> {selected.reason || "-"}
                   </p>
                 </div>
-                <div className="mt-5 grid gap-2 sm:grid-cols-3">
+                  {(isUserViewer ? ownedBookingIds.has(selected.bookingId) : true) && selected.bookingType !== "ADMIN_TEAM" && ["SKIPPED","PENDING"].includes(selected.vmExecutionStatus ?? "SKIPPED") && !bookingHasEnded(selected.endDate,selected.endTime ?? undefined) && (
+                    <button type="button" onClick={()=>openVmSchedule(selected)} className="mt-4 rounded-lg bg-indigo-700 px-4 py-3 font-bold text-white">{selected.vmScheduledStartAt ? "Change VM Schedule" : "Schedule VM"}</button>
+                  )}
+                
+<div
+  data-vm-scheduling-details="true"
+  className="mt-5 rounded-xl border border-indigo-200 bg-indigo-50 p-4"
+>
+  <h3 className="text-sm font-bold text-slate-900">
+    VM Scheduling Details
+  </h3>
+
+  {selected.vmScheduledStartAt &&
+   selected.vmScheduledEndAt ? (
+    <div className="mt-3 space-y-3">
+      <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">
+        VM Scheduled
+      </span>
+
+      <p className="text-sm text-slate-800">
+        <strong>VM Start:</strong>{" "}
+        {new Date(selected.vmScheduledStartAt).toLocaleString("en-IN")}
+      </p>
+
+      <p className="text-sm text-slate-800">
+        <strong>VM End:</strong>{" "}
+        {new Date(selected.vmScheduledEndAt).toLocaleString("en-IN")}
+      </p>
+
+      <p className="text-sm text-slate-800">
+        <strong>VM Status:</strong>{" "}
+        {selected.vmExecutionStatus ?? "PENDING"}
+      </p>
+    </div>
+  ) : (
+    <p className="mt-3 text-sm text-slate-600">
+      VM Not Scheduled. No automatic VM creation is scheduled
+      for this booking.
+    </p>
+  )}
+</div>
+
+<div className="mt-5 grid gap-2 sm:grid-cols-3">
                   {(isUserViewer
                     ? ownedBookingIds.has(selected.bookingId) &&
                       selected.status !== "ADMIN_TEAM" &&
@@ -2515,7 +2598,8 @@ export function AdminCalendarPage({
                           </select>
 
                           {bookingStream && (
-                            <StreamApprovedVmsPanel streamId={bookingStream} />
+                            
+<StreamApprovedVmsPanel streamId={bookingStream} />
                           )}
 
                           {bookingPractice &&
@@ -2526,6 +2610,32 @@ export function AdminCalendarPage({
                             )}
                         </label>
                       </div>
+                    )}
+
+                    {dialog === "booking" && bookingType === "STREAM" && !selected && (
+                      <section className="mt-4 rounded-xl border border-blue-200 bg-blue-50 p-4">
+                        
+<label className="flex items-center gap-3 font-bold text-slate-900">
+  <input
+    type="checkbox"
+    checked={vmScheduleEnabled}
+    onChange={event =>
+      setVmScheduleEnabled(event.target.checked)
+    }
+    className="h-4 w-4"
+  />
+  Schedule VM during this booking (optional)
+</label>
+
+                        <p className="mt-1 text-xs text-slate-600">Separate from the booking slot. The VM will start and end within each booked day's interval.</p>
+                        {vmScheduleEnabled && (
+<div className="mt-3 grid grid-cols-2 gap-3">
+                          <label className="text-sm font-bold">VM Start Time<input required type="time" value={vmStartTime} min={fullDay ? "00:00" : startTime} max={fullDay ? "23:59" : endTime} onChange={e => setVmStartTime(e.target.value)} className="mt-1 h-11 w-full rounded-lg border bg-white px-2" /></label>
+                          <label className="text-sm font-bold">VM End Time<input required type="time" value={vmEndTime} min={fullDay ? "00:00" : startTime} max={fullDay ? "23:59" : endTime} onChange={e => setVmEndTime(e.target.value)} className="mt-1 h-11 w-full rounded-lg border bg-white px-2" /></label>
+                        </div>
+)}
+                        <p className="mt-2 text-xs text-slate-600">Allowed: {fullDay ? "00:00" : startTime} to {fullDay ? "23:59" : endTime}. Both booking boundaries are inclusive.</p>
+                      </section>
                     )}
 
                     {(dialog === "booking" || action === "override") && (
@@ -2668,17 +2778,6 @@ export function AdminCalendarPage({
                       >
                         {timeValidationMessage}
                       </div>
-                    )}
-
-                    {action === "override" && (
-                      <label className="mt-3 flex gap-2">
-                        <input
-                          type="checkbox"
-                          checked={allow}
-                          onChange={(event) => setAllow(event.target.checked)}
-                        />
-                        Allow intentional conflict
-                      </label>
                     )}
 
                     {action === "remove" && (
@@ -2942,24 +3041,6 @@ export function AdminCalendarPage({
                             </label>
                           </div>
                         )}
-
-                        <label className="mt-4 flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4">
-                          <input
-                            type="checkbox"
-                            checked={allow}
-                            onChange={(event) => setAllow(event.target.checked)}
-                            className="mt-1"
-                          />
-
-                          <span>
-                            <strong>Allow intentional conflict</strong>
-
-                            <span className="mt-1 block text-xs text-amber-800">
-                              Enable only when the Admin intentionally accepts
-                              an overlapping allocation.
-                            </span>
-                          </span>
-                        </label>
                       </>
                     )}
 
